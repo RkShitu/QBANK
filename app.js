@@ -1,9 +1,9 @@
 const $ = id => document.getElementById(id);
 const storage = (() => { try { const s = window.localStorage; s.getItem("qbp_api"); return s; } catch (_) { const m = new Map(); return {getItem:k=>m.get(k)??null,setItem:(k,v)=>m.set(k,String(v)),removeItem:k=>m.delete(k)}; } })();
-const DEFAULT_API_URL = "";
+const DEFAULT_API_URL = "https://script.google.com/macros/s/AKfycbzlNgaa4ilj0fJpnK-OsnZJ4ICsXJjtpo6oLC85Zb8Q4Ylc9y2Q7JRQOTCetWF9pR-X/exec"; // Paste your deployed Google Apps Script /exec URL here.
 
 const S = {
-  api: (storage.getItem("qbp_api") || DEFAULT_API_URL).trim(),
+  api: (DEFAULT_API_URL || storage.getItem("qbp_api") || "").trim(),
   lang: storage.getItem("qbp_lang") || "bn",
   generalFont: storage.getItem("qbp_general_font") || "'Kalpurush', 'Hind Siliguri', 'Inter', system-ui, sans-serif",
   generalFontSize: storage.getItem("qbp_general_font_size") || "16px",
@@ -434,7 +434,7 @@ function openAdminLoginModal() {
     return;
   }
   if ($("adminPassInput")) $("adminPassInput").value = "";
-  $("loginApiUrl").value=S.api;
+
   if ($("adminLoginModal")) {
     $("adminLoginModal").classList.remove("hidden");
     $("adminPassInput")?.focus();
@@ -453,8 +453,8 @@ if ($("adminLoginForm")) {
 
     try {
       const previous = S.api;
-      const candidate = $("loginApiUrl").value.trim() || previous;
-      if (!/^https:\/\/script\.google\.com\/macros\/s\/[\w-]+\/exec$/.test(candidate)) throw Error("সঠিক Apps Script /exec URL দিন");
+      const candidate = previous;
+      if (!/^https:\/\/script\.google\.com\/macros\/s\/[\w-]+\/exec$/.test(candidate)) throw Error("প্রথমে অ্যাপের app.js ফাইলে DEFAULT_API_URL backend URL নির্ধারণ করুন");
       S.api = candidate;
       let r; try { r = await api("verifyAdmin", {password:pw}, {forcePost:true}); } finally { S.api = previous; }
       if(r.authenticated && r.token){ S.api=candidate; storage.setItem("qbp_api",candidate); $("apiUrl").value=candidate; }
@@ -731,7 +731,7 @@ function renderMockSelectors() {
   };
   fill($("mtClass"), S.classes, "সব শ্রেণি");
   fill($("mtSubject"), S.subjects, "সব বিষয়");
-  fill($("mtChapter"), S.chapters, "সব অধ্যায়");
+  fill($("mtChapter"), S.chapters, "সব অধ্যায়"); updateMockTopics();
 }
 
 if ($("mtSubject")) {
@@ -742,6 +742,8 @@ if ($("mtSubject")) {
   };
 }
 
+function updateMockTopics(){const el=$("mtTopic");if(!el)return;const old=el.value;const ch=$("mtChapter").value;const sub=$("mtSubject").value;el.innerHTML='<option value="">সব টপিক</option>'+S.topics.filter(t=>(!ch||String(t.chapterId)===ch)&&(!sub||S.chapters.some(c=>String(c.id)===String(t.chapterId)&&String(c.subjectId)===sub))).map(t=>`<option value="${esc(t.id)}">${esc(t.name)}</option>`).join('');el.value=old;if(el.selectedIndex<0)el.value='';}
+$("mtChapter")?.addEventListener("change",updateMockTopics);$("mtSubject")?.addEventListener("change",updateMockTopics);
 function formatClock(sec) {
   const m = Math.floor(sec / 60), s = sec % 60;
   return `${formatSerialNum(String(m).padStart(2, "0"), "bn")}:${formatSerialNum(String(s).padStart(2, "0"), "bn")}`;
@@ -760,9 +762,9 @@ if ($("startMockTestBtn")) {
       Array.isArray(q.options) && q.options.length > 0 &&
       (!cls || String(q.classId) === String(cls)) &&
       (!sub || String(q.subjectId) === String(sub)) &&
-      (!chap || String(q.chapterId) === String(chap))
+      (!chap || String(q.chapterId) === String(chap)) && (!$("mtTopic").value || String(q.topicId)===$("mtTopic").value)
     );
-    if (!pool.length) pool = S.questions.filter(q => Array.isArray(q.options) && q.options.length > 0);
+    if (!pool.length) return msg("নির্বাচিত ফিল্টারে প্রশ্ন নেই।");
     if (!pool.length) return msg("অপশনসহ কোনো প্রশ্ন পাওয়া যায়নি।");
 
     const picked = shuffle(pool).slice(0, Math.min(count, pool.length));
@@ -1636,6 +1638,7 @@ function renderBank() {
       <div class="qc-body">
         <div class="q-stem-text"><b>${esc(x.text).replace(/\n/g, "<br>")}</b></div>
         ${renderOptionsBlockHtml(x)}
+        ${x.options?.some(o=>o.correct)?`<div class="qc-answer">সঠিক উত্তর: ${esc(x.options.filter(o=>o.correct).map(o=>o.text).join(", "))}</div>`:""}
       </div>
       <div class="qc-meta">${esc(clsName(x.classId))} › ${esc(subjName(x.subjectId))} › ${esc(chapName(x.chapterId))}</div>
       <div class="qc-actions">${renderActionButtonsHtml(x)}</div>
@@ -1989,7 +1992,7 @@ function addChapterRule(chapterId = "", pct = 25) {
   const subId = $("pSubject")?.value || "";
   const chaps = S.chapters.filter(c => !subId || String(c.subjectId) === String(subId));
   row.innerHTML = `<select class="rule-chapter"><option value="">অধ্যায় নির্বাচন</option>${chaps.map(c => `<option value="${c.id}" ${String(c.id) === String(chapterId) ? "selected" : ""}>${esc(c.name)}</option>`).join("")}</select>
-    <input class="rule-pct" type="number" min="0" max="100" value="${pct}" placeholder="%">
+    <label>শতকরা ওজন <input class="rule-pct" type="number" min="0" max="100" value="${pct}"></label><label>MCQ সংখ্যা <input class="rule-mcq" type="number" min="0" placeholder="Auto"></label><label>CQ সংখ্যা <input class="rule-cq" type="number" min="0" placeholder="Auto"></label>
     <button type="button">×</button>`;
   row.querySelector("button").onclick = () => row.remove();
   $("chapterRules").appendChild(row);
@@ -2006,6 +2009,15 @@ if ($("paperLogoInput")) {
   };
 }
 
+function allocateChapterCounts(rules,total,key,caps){
+ const out=rules.map(r=>key!=="poly"&&r[key]!==undefined&&r[key]!==""?Number(r[key]):null);
+ if(out.some(x=>x!==null&&(!Number.isInteger(x)||x<0)))throw Error("অধ্যায়ের সংখ্যা পূর্ণসংখ্যা হতে হবে।");
+ let remaining=total-out.reduce((a,b)=>a+(b||0),0); const free=out.map((x,i)=>x===null?i:-1).filter(i=>i>=0);
+ if(remaining<0||(!free.length&&remaining))throw Error("অধ্যায়ভিত্তিক সংখ্যা মোট প্রশ্নের সঙ্গে মিলছে না।");
+ free.forEach(i=>out[i]=0); const weight=free.reduce((a,i)=>a+rules[i].pct,0); const target=remaining;
+ while(remaining>0){const candidates=free.filter(i=>!caps||out[i]<caps[i]);if(!candidates.length)throw Error("অধ্যায় বণ্টন সম্ভব নয়।");candidates.sort((a,b)=>(target*(weight?rules[b].pct/weight:1/free.length)-out[b])-(target*(weight?rules[a].pct/weight:1/free.length)-out[a]));out[candidates[0]]++;remaining--;}
+ return out;
+}
 function shuffle(arr) {
   const a = [...arr];
   for (let i = a.length - 1; i > 0; i--) {
@@ -2136,7 +2148,7 @@ if ($("generate")) {
     const polyNeeded = polyPct > 0 ? Math.round((mcqTarget * polyPct) / 100) : polyCountInput;
 
     const rules = [...document.querySelectorAll(".rule")]
-      .map(r => ({ id: r.querySelector(".rule-chapter").value, pct: Number(r.querySelector(".rule-pct").value) || 0 }))
+      .map(r => ({ id: r.querySelector(".rule-chapter").value, pct: Number(r.querySelector(".rule-pct").value) || 0, mcq:r.querySelector(".rule-mcq")?.value, cq:r.querySelector(".rule-cq")?.value }))
       .filter(x => x.id);
     const rSum = rules.reduce((a, b) => a + b.pct, 0);
 
@@ -2144,13 +2156,21 @@ if ($("generate")) {
       (!classId || !q.classId || String(q.classId) === String(classId)) &&
       (!subjectId || String(q.subjectId) === String(subjectId)) &&
       (!$("pSource")?.value || q.sourceType === $("pSource").value) &&
-      (!$("pBoard")?.value || boardMatch(q,$("pBoard").value)) && (!$("pChapter")?.value || q.chapterId===$("pChapter")?.value) && (!$("pTopic")?.value || q.topicId===$("pTopic")?.value)
+      (!$("pBoard")?.value || boardMatch(q,$("pBoard").value)) && (rules.length ? rules.some(r=>r.id===q.chapterId) : (!$("pChapter")?.value || q.chapterId===$("pChapter")?.value)) && (!$("pTopic")?.value || q.topicId===$("pTopic")?.value)
     );
 
     const warnings = [];
     const usedIds = new Set();
-    const pickedMcq = pickMcqWithPriority(pool, mcqTarget, rules, rSum, cogShares, polyNeeded, usedIds, warnings);
-    const pickedCq = pickCqWithPriority(pool, cqTarget, rules, rSum, cogShares, usedIds, warnings);
+    let pickedMcq=[], pickedCq=[];
+    try {
+      if(rules.length){
+        if(new Set(rules.map(r=>r.id)).size!==rules.length) throw Error("একই অধ্যায় একবার নির্বাচন করুন।");
+        const mq=allocateChapterCounts(rules,mcqTarget,"mcq"), cq=allocateChapterCounts(rules,cqTarget,"cq");
+        const pq=allocateChapterCounts(rules,Math.min(mcqTarget,polyNeeded),"poly",mq);
+        rules.forEach((r,i)=>{const local=pool.filter(q=>q.chapterId===r.id);pickedMcq.push(...pickMcqWithPriority(local,mq[i],[],0,cogShares,pq[i],usedIds,warnings));pickedCq.push(...pickCqWithPriority(local,cq[i],[],0,cogShares,usedIds,warnings));});
+      }else{pickedMcq=pickMcqWithPriority(pool,mcqTarget,[],0,cogShares,polyNeeded,usedIds,warnings);pickedCq=pickCqWithPriority(pool,cqTarget,[],0,cogShares,usedIds,warnings);}
+    }catch(e){return msg(e.message);}
+
 
     if ($("selectionWarnings")) {
       $("selectionWarnings").classList.toggle("hidden", warnings.length === 0);
@@ -3261,3 +3281,25 @@ $('fChapter').addEventListener('change',()=>{renderFilters();renderBank();});
 for(const id of ['pClass','pSubject','pChapter']) $(id)?.addEventListener('change',renderPaperSelectors);
 if ($('pickFromSetup')) $('pickFromSetup').onclick=()=>{for(const [a,b] of [['pClass','mClass'],['pSubject','mSubject'],['pChapter','mChapter'],['pTopic','mTopic']]){renderManualFilters();$(b).value=$(a).value;}switchPaperSubTab('manual');};
 $('pTopic')?.addEventListener('change',()=>{$('pickFromSetup')?.click();});
+
+/* v4.4 editor layout and in-app set preview */
+(()=>{
+const qsetup=$('pop-qsetup'), settings=$('pop-settings');
+const section=(title)=>{const e=document.createElement('section');e.className='setup-step';const h=document.createElement('h3');h.textContent=title;e.append(h);return e;};
+const grid=qsetup.querySelector('.formgrid4');const counts=section('২. প্রশ্ন সংখ্যা ও মানবণ্টন');const cg=document.createElement('div');cg.className='formgrid4';counts.append(cg);for(const id of ['pMcqTarget','pCqTarget','polyMcqCount','polyMcqPct','knowledgePct','comprehensionPct'])cg.append($(id).closest('.formgroup'));grid.after(counts);
+const rules=section('৩. অধ্যায়ভিত্তিক বণ্টন ও উৎস');const ruleBox=$('chapterRules');rules.append($('pSource').closest('.formgroup'),$('pBoard').closest('.formgroup'),$('addChapterRule').parentElement,ruleBox);counts.after(rules);
+const sets=section('৪. MCQ সেট ও উত্তরমালা');sets.append($('mcqSetCount'),$('printSets'));rules.after(sets);
+const sizes={A4:['210mm','297mm'],Legal:['8.5in','14in'],Letter:['8.5in','11in'],A3:['297mm','420mm'],A5:['148mm','210mm'],B5:['176mm','250mm']};
+const font=$('paperFont');for(const name of ['SolaimanLipi','Siyam Rupali','Bornomala','Noto Serif Bengali','Arial','Georgia','Cambria'])font.add(new Option(name,name));const upload=document.createElement('input');upload.type='file';upload.accept='.ttf,.otf,.woff,.woff2';upload.title='নিজস্ব ফন্ট';font.after(upload);upload.onchange=async()=>{try{const f=upload.files[0];if(!f)return;const name='CustomFont'+Date.now();const face=new FontFace(name,await f.arrayBuffer());await face.load();document.fonts.add(face);font.add(new Option(f.name,name));font.value=name;renderPaper();}catch(e){msg(e.message);}};
+const wrapper=$('printPagesWrapper');const extra=document.createElement('div');extra.id='setPreviewPages';wrapper.append(extra);let generated=[];let signature='';
+const sig=()=>JSON.stringify([S.paperQuestions,$('mcqSetCount').value]);
+function buildSets(){if(!S.paperQuestions.some(q=>q.type==='MCQ'))return msg('আগে MCQ নির্বাচন করুন।');try{generated=makeMcqSets(S.paperQuestions,Number($('mcqSetCount').value));signature=sig();draw();extra.scrollIntoView({behavior:'smooth'});}catch(e){msg(e.message);}}
+function draw(){extra.innerHTML='';const base=$('paperPreview');if(signature!==sig()){generated=[];if(Number($('mcqSetCount').value)>1&&S.paperQuestions.some(q=>q.type==='MCQ')){try{generated=makeMcqSets(S.paperQuestions,Number($('mcqSetCount').value));signature=sig();}catch(e){base.classList.remove('set-base-hidden');return;}}}if(!generated.length){base.classList.remove('set-base-hidden');return;}base.classList.add('set-base-hidden');const serial=$('optSerialStyle').value;const layout=$('optLayoutMode').value;const header=base.querySelector('.paperhead');const body=base.querySelector('.paperbody');const page=(title,html)=>{const el=document.createElement('div');el.className=base.className.replace('set-base-hidden','')+' set-page';el.style.cssText=base.style.cssText;el.innerHTML=(header?.outerHTML||'')+`<h3 class="set-title">${title}</h3>`+html;el.querySelectorAll('[id]').forEach(n=>n.removeAttribute('id'));el.querySelectorAll('.qtools').forEach(n=>n.remove());el.querySelectorAll('[contenteditable]').forEach(n=>{n.removeAttribute('contenteditable');n.removeAttribute('onblur');});extra.append(el);};const block=qs=>`<div class="paperbody" style="${esc(body?.style.cssText||'')}">${qs.map((q,i)=>buildQuestionBlockHtml(q,i,serial,layout)).join('')}</div>`;generated.forEach(s=>page('MCQ Set '+s.label,block(s.questions)));const cq=S.paperQuestions.filter(q=>q.type!=='MCQ');if(cq.length)page('CQ — Common',block(cq));generated.forEach(s=>page('Answer Key — Set '+s.label,`<table class="set-key">${Array.from({length:Math.ceil(s.questions.length/10)},(_,r)=>'<tr>'+s.questions.slice(r*10,r*10+10).map((q,i)=>`<td>${formatSerialNum(r*10+i+1,serial)}. ${getOptLabel(q.options.findIndex(o=>o.correct),serial)}</td>`).join('')+'</tr>').join('')}</table>`));renderMath(extra);}
+$('printSets').onclick=buildSets;const original=renderPaper;renderPaper=function(){original();draw();const dim=sizes[$('paperSize').value]||sizes.A4;const landscape=$('paperOrientation').value==='landscape';document.documentElement.style.setProperty('--qbp-width',dim[landscape?1:0]);document.documentElement.style.setProperty('--qbp-height',dim[landscape?0:1]);};
+$('mcqSetCount').onchange=()=>{generated=[];signature='';renderPaper();};
+const print=()=>{if(!S.paperQuestions.length)return msg('আগে প্রশ্নপত্র তৈরি করুন।');if(Number($('mcqSetCount').value)>1&&S.paperQuestions.some(q=>q.type==='MCQ')&&!generated.length)buildSets();const d=sizes[$('paperSize').value]||sizes.A4;const style=document.createElement('style');style.textContent=`@page{size:${$('paperOrientation').value==='landscape'?d.slice().reverse().join(' '):d.join(' ')};margin:12mm}`;document.head.append(style);window.print();style.remove();};$('printPaper').onclick=print;$('downloadPdfBtn').onclick=print;
+$('downloadDocxBtn').onclick=()=>{if(!S.paperQuestions.length)return msg('আগে প্রশ্নপত্র তৈরি করুন।');draw();const pages=generated.length?[...extra.children]:[$('paperPreview'),...($('horizontalAnswerSheet').classList.contains('hidden')?[]:[$('horizontalAnswerSheet')])];const d=sizes[$('paperSize').value]||sizes.A4;const dim=$('paperOrientation').value==='landscape'?d.slice().reverse():d;const content=pages.map((p,i)=>{const c=p.cloneNode(true);c.querySelectorAll('.qtools,.katex-mathml').forEach(x=>x.remove());c.querySelectorAll('[contenteditable]').forEach(x=>x.removeAttribute('contenteditable'));return `<div style="${i?'page-break-before:always;':''}font-family:${esc($('paperFont').value)}">${c.innerHTML}</div>`;}).join('');const blob=new Blob(['\ufeff',`<html><meta charset="utf-8"><style>@page{size:${dim.join(' ')};margin:12mm}body{font-size:${Number($('paperFontSize').value)}pt}.paperhead,.set-title{text-align:center}.qblock{page-break-inside:avoid;margin-bottom:8pt}.opts{margin-left:12pt}.set-key{width:100%;border-collapse:collapse;table-layout:fixed}.set-key td{border:1px solid #555;text-align:center}</style><body>${content}</body></html>`],{type:'application/msword'});const a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download='Question_Paper_All_Sets.doc';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),1500);};
+
+})();
+
+if($("removeAllDuplicatesBtn")) { $("removeAllDuplicatesBtn").onclick=()=>msg("বোর্ড ও সালের তথ্য রক্ষার জন্য স্বয়ংক্রিয় ডিলিট বন্ধ। প্রশ্ন ব্যাংকে একই প্রশ্ন গ্রুপ করে দেখানো হয়।"); }
