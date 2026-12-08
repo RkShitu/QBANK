@@ -13,7 +13,7 @@
   <script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/contrib/auto-render.min.js"></script>
   <script defer src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
   <script defer src="https://cdnjs.cloudflare.com/ajax/libs/html2pdf.js/0.10.1/html2pdf.bundle.min.js"></script>
-  <link rel="stylesheet" href="style.css?v=5.1.3-integrated">
+  <link rel="stylesheet" href="style.css?v=5.1.4">
   <style>
     /* ১. প্রশ্ন সেটআপ গ্রিড পাশাপাশি ও কমপ্যাক্ট করা */
     #pop-qsetup .formgrid4 {
@@ -234,7 +234,7 @@
         <span class="slogan-pill">🇧🇩 দেশের একমাত্র ফ্রি প্রশ্ন ডেটাবেজ</span>
         <h1>সহজ, দ্রুত ও স্মার্ট প্রশ্ন ব্যাংক, মডেল টেস্ট ও পেপার জেনারেটর</h1>
         <p>শিক্ষক ও শিক্ষার্থীদের জন্য সম্পূর্ণ ফ্রি প্রশ্ন ডেটাবেজ—ক্লাস ও বিষয়ভিত্তিক প্রশ্নপত্র বানান, মডেল টেস্ট দিন এবং প্রশ্ন ব্যাংক ঘুরে দেখুন।</p>
-        <div class="heroactions">
+        <div class="heroactions"><button type="button" class="secondary" data-goto="developer">⌘ Developer Info</button>
           <button type="button" class="primary lg-btn" data-goto="paper">📄 প্রশ্নপত্র তৈরি করুন</button>
           <button type="button" class="success-solid lg-btn" data-goto="mocktest">⏱️ মডেল টেস্ট দিন</button>
           <button type="button" class="light-solid lg-btn" data-goto="bank">📚 প্রশ্ন ব্যাংক দেখুন</button>
@@ -925,7 +925,7 @@
     </section>
 
     <!-- 8. ADMIN ONLY: SETTINGS, FONT, PASSWORD, DUPLICATE SCANNER, LOGIN LOG & BACKUP VIEW -->
-    <section id="view-settings" class="view">
+    <section id="view-developer" class="view"><div id="devProfile" class="dev-profile"></div></section><section id="view-settings" class="view"><div class="card"><h2>Developer CV Settings</h2><form id="devForm"><div id="devFields" class="dev-fields"></div><div class="heroactions"><button type="submit">Save CV</button><button type="button" id="devPreview">Preview</button><button type="button" id="devReset">Reset form</button></div><p id="devStatus" role="status"></p></form></div>
       <div class="card">
         <div class="cardhead">
           <div>
@@ -1091,6 +1091,6 @@
 
 <div id="toast" class="toast"></div>
 
-<script src="app.js?v=5.1.3-integrated"></script>
+<script src="app.js?v=5.1.4"></script>
 </body>
 </html>
