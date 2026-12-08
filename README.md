@@ -1,8 +1,8 @@
-# Question Bank Pro — updated
-1. Back up your Google Sheet. Open Extensions > Apps Script in that sheet. Replace Code.gs with the supplied Code.gs. Run setupDatabase from the editor and authorize.
-2. In Settings sheet, set key `admin_password` and value to a unique strong password (at least 8 characters; format as plain text). No default login. Keep sheet private.
-3. Deploy > New deployment > Web app, execute as Me, access Anyone. Copy /exec URL. Redeploy a new version after backend changes.
-4. Host index.html, app.js and style.css together (HTTPS). Open Google Sheet সংযোগ, enter URL and Test. Login with sheet password. URL is stored locally. Refresh manually or wait 60 seconds while page is visible.
-5. Manual question editor: class, subject, chapter, topic filters. Select questions; apply to paper. Choose 4 or 5 MCQ sets and MCQ সেট ও উত্তরমালা. Print popup to PDF. CQ appears once. Option-dependent answers such as all of the above are kept in order where recognized. Fewer MCQs than sets may repeat question order. Set generation is not persisted in Sheet history.
-6. Paste TSV with header in Settings; existing Excel import remains. Exact normalized duplicates with matching academic path and answers are grouped for public/manual search; original rows remain available to admin. Distinct board/year occurrences are retained. Arbitrary prose/OCR is not parsed.
-7. Public bootstrap intentionally exposes question data and answers; do not use for confidential exam banks. Admin mutation requires a short-lived cache token, which may expire early. Password is stored in private Sheet as requested. Login is not multi-user. Live Apps Script and browser/device tests still required. Existing local URL may need replacing on old browsers.
+# Question Bank Pro v5 — Studio update
+1. Back up your existing Google Sheet and repository.
+2. Replace Apps Script with Code.gs, run setupDatabase from the editor, deploy a new version as a web app (execute as owner). Default admin123 is seeded only if absent; change immediately. Public bootstrap intentionally exposes question data and answers.
+3. Set DEFAULT_API_URL in app.js to the deployed /exec URL. Upload index.html, app.js, style.css together. Do not publish Code.gs or the spreadsheet itself if unnecessary.
+4. Hard refresh. Test login, question filtering, chapter allocation, manual selection, sets and print on a test sheet first.
+5. Chapter rows accept exact MCQ/CQ counts or relative percentage weights for unassigned counts. Shortages are reported. Cognitive ratios are editable presets, not verified board rules.
+6. PDF uses browser print / Save as PDF. Word is HTML-based .doc, not native DOCX; layout can differ. Custom fonts require local availability in Word. Set preview is generated from the editable base questions; independent per-set editing is not implemented.
+7. Syntax checked only; live Apps Script and browser acceptance tests remain necessary. Existing upload, model test and admin features retained from v4.4. Duplicate destructive cleaner disabled to preserve provenance.
