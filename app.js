@@ -1719,7 +1719,7 @@ window.addSingleToPaper = id => {
   if (!q) return;
   S.manualSelectedIds.add(String(id));
   if (!S.paperQuestions.some(x => String(x.id) === String(id))) {
-    S.paperQuestions.push({ ...q, section: q.type });
+    S.paperQuestions.push({ ...JSON.parse(JSON.stringify(q)), section: q.type });
     updatePaperTopBadges();
     msg("প্রশ্নটি প্রশ্নপত্রে যুক্ত হয়েছে।");
   } else {
@@ -1920,7 +1920,7 @@ if ($("applyManualToPaperBtn")) {
       .filter(q => S.manualSelectedIds.has(String(q.id)))
       .map(q => ({ ...q, section: q.type || "MCQ" }));
     S.manualBreaks.clear();
-    S.paperQuestions = pickedList;
+    S.paperQuestions = JSON.parse(JSON.stringify(pickedList));
     switchPaperSubTab("auto");
     renderPaper();
     msg(`${pickedList.length}টি বাছাইকৃত প্রশ্ন নিয়ে প্রশ্নপত্র তৈরি হয়েছে!`);
@@ -2179,7 +2179,7 @@ if ($("generate")) {
     }
 
     S.manualBreaks.clear();
-    S.paperQuestions = [...pickedMcq, ...pickedCq];
+    S.paperQuestions = JSON.parse(JSON.stringify([...pickedMcq, ...pickedCq]));
     if (!S.paperQuestions.length) return msg("নির্বাচিত ফিল্টারে কোনো প্রশ্ন পাওয়া যায়নি।");
     switchPaperSubTab("auto");
     renderPaper();
@@ -2210,11 +2210,11 @@ function buildQuestionBlockHtml(q, idx, serialStyle, optLayoutMode) {
         <button type="button" onclick="replacePaperQ(${idx})" title="একই চ্যাপ্টারের প্রশ্ন থেকে বদলান">🔄</button>
         <button type="button" onclick="removePaperQ(${idx})" title="Remove">✕</button>
       </span>
-      <span class="qtitle"><span class="q-serial-num">${qNumLabel}.</span> <span contenteditable="true" onblur="syncEditedQText(${idx}, this)">${formattedText}</span></span> <small class="${markClass}" data-mark-kind="${markKind}">[${formatSerialNum(q.marks || 1, serialStyle)}]</small>
+      <span class="qtitle"><span class="q-serial-num">${qNumLabel}.</span> <span contenteditable="true" data-raw="${esc(q.text)}" onblur="syncEditedQText(${idx}, this)">${formattedText}</span></span> <small class="${markClass}" data-mark-kind="${markKind}">[${formatSerialNum(q.marks || 1, serialStyle)}]</small>
       ${q.imageUrl ? `<img src="${esc(q.imageUrl)}" style="width:${q.imageWidth || "100%"};margin:6px auto;display:block">` : ""}
-      ${q.options?.length ? `<div class="${optsClass}">${q.options.map((o, j) => `<div class="mcq-opt-cell ${o.correct ? "is-correct-opt" : ""}"><b>${getOptLabel(j, serialStyle)}</b> <span contenteditable="true" onblur="syncEditedOptText(${idx}, ${j}, this)">${esc(o.text)}</span></div>`).join("")}</div>` : ""}
+      ${q.options?.length ? `<div class="${optsClass}">${q.options.map((o, j) => `<div class="mcq-opt-cell ${o.correct ? "is-correct-opt" : ""}"><b>${getOptLabel(j, serialStyle)}</b> <span contenteditable="true" data-raw="${esc(o.text)}" onblur="syncEditedOptText(${idx}, ${j}, this)">${esc(o.text)}</span></div>`).join("")}</div>` : ""}
       ${S.showAnswerSheet && q.explanation ? `<div class="paper-explanation"><b>ব্যাখ্যা:</b> ${esc(q.explanation)}</div>` : ""}
-      ${q.subQuestions?.length ? `<div class="subqs">${q.subQuestions.map((s, sj) => `<div><b>(${esc(s.label)})</b> <span contenteditable="true" onblur="syncEditedSubQText(${idx}, ${sj}, this)">${esc(s.text)}</span> <span class="cq-mark-tag" data-mark-kind="cq">[${formatSerialNum(s.marks, serialStyle)}]</span></div>`).join("")}</div>` : ""}
+      ${q.subQuestions?.length ? `<div class="subqs">${q.subQuestions.map((s, sj) => `<div><b>(${esc(s.label)})</b> <span contenteditable="true" data-raw="${esc(s.text)}" onblur="syncEditedSubQText(${idx}, ${sj}, this)">${esc(s.text)}</span> <span class="cq-mark-tag" data-mark-kind="cq">[${formatSerialNum(s.marks, serialStyle)}]</span></div>`).join("")}</div>` : ""}
     </div>
   `;
 }
@@ -2495,7 +2495,7 @@ window.confirmReplaceCandidate = candId => {
   const cur = S.paperQuestions[idx];
   const cand = S.questions.find(q => String(q.id) === String(candId));
   if (!cur || !cand) return;
-  S.paperQuestions[idx] = { ...cand, section: cur.section };
+  S.paperQuestions[idx] = { ...JSON.parse(JSON.stringify(cand)), section: cur.section };
   $("replaceModal").classList.add("hidden");
   renderPaper();
   msg("একই চ্যাপ্টারের প্রশ্ন দিয়ে সফলভাবে বদলানো হয়েছে।");
@@ -2878,14 +2878,14 @@ if ($("scanDuplicatesBtn")) {
       return;
     }
 
-    $("duplicateScanSummary").innerHTML = `<b>${dupGroups.length}</b>টি ডুপ্লিকেট গ্রুপ পাওয়া গেছে। <b>১টি করে রেখে মোট ${idsToDelete.length}টি অতিরিক্ত ডুপ্লিকেট প্রশ্ন</b> মুছে ফেলা যাবে।`;
+    $("duplicateScanSummary").innerHTML = `<b>${dupGroups.length}</b>টি ডুপ্লিকেট গ্রুপ পাওয়া গেছে। <b>১টি করে রেখে মোট ${idsToDelete.length}টি অতিরিক্ত ডুপ্লিকেট প্রশ্ন</b> পর্যালোচনা করা যাবে।`;
     $("removeAllDuplicatesBtn").classList.remove("hidden");
     $("removeAllDuplicatesBtn").textContent = `🗑️ ১টি রেখে সব ডুপ্লিকেট বাদ দিন (${idsToDelete.length}টি)`;
 
     listBox.innerHTML = dupGroups.slice(0, 25).map((grp, gIdx) => `
       <div class="recent-item">
         <div>
-          <b>গ্রুপ #${formatSerialNum(gIdx + 1, "bn")} (${formatSerialNum(grp.length, "bn")}টি কপি — ১টি রাখা হবে, ${formatSerialNum(grp.length - 1, "bn")}টি বাদ যাবে)</b>
+          <b>গ্রুপ #${formatSerialNum(gIdx + 1, "bn")} (${formatSerialNum(grp.length, "bn")}টি কপি)</b>
           <small>${esc(grp[0].text)}</small>${grp.map(q=>`<div class="dup-copy"><div>${(q.options||[]).map((o,i)=>`${getOptLabel(i,"bn")} ${esc(o.text)}${o.correct?" ✓":""}`).join(" · ")}</div><small>${esc(chapName(q.chapterId))} / ${esc(S.topics.find(t=>String(t.id)===String(q.topicId))?.name||"")} · ${esc(q.board||"")} ${esc(q.year||"")}</small><button type="button" data-dup-id="${esc(q.id)}">প্রশ্ন দেখুন</button></div>`).join("")}
         </div>
         <span class="badge">${esc(grp[0].type || "MCQ")}</span>
@@ -3293,9 +3293,13 @@ const sets=section('৪. MCQ সেট ও উত্তরমালা');sets.ap
 const sizes={A4:['210mm','297mm'],Legal:['8.5in','14in'],Letter:['8.5in','11in'],A3:['297mm','420mm'],A5:['148mm','210mm'],B5:['176mm','250mm']};
 const font=$('paperFont');for(const name of ['SolaimanLipi','Siyam Rupali','Bornomala','Noto Serif Bengali','Arial','Georgia','Cambria'])font.add(new Option(name,name));const upload=document.createElement('input');upload.type='file';upload.accept='.ttf,.otf,.woff,.woff2';upload.title='নিজস্ব ফন্ট';font.after(upload);upload.onchange=async()=>{try{const f=upload.files[0];if(!f)return;const name='CustomFont'+Date.now();const face=new FontFace(name,await f.arrayBuffer());await face.load();document.fonts.add(face);font.add(new Option(f.name,name));font.value=name;renderPaper();}catch(e){msg(e.message);}};
 const wrapper=$('printPagesWrapper');const extra=document.createElement('div');extra.id='setPreviewPages';wrapper.append(extra);let generated=[];let signature='';
-const sig=()=>JSON.stringify([S.paperQuestions,$('mcqSetCount').value]);
-function buildSets(){if(!S.paperQuestions.some(q=>q.type==='MCQ'))return msg('আগে MCQ নির্বাচন করুন।');try{generated=makeMcqSets(S.paperQuestions,Number($('mcqSetCount').value));signature=sig();draw();extra.scrollIntoView({behavior:'smooth'});}catch(e){msg(e.message);}}
-function draw(){extra.innerHTML='';const base=$('paperPreview');if(signature!==sig()){generated=[];if(Number($('mcqSetCount').value)>1&&S.paperQuestions.some(q=>q.type==='MCQ')){try{generated=makeMcqSets(S.paperQuestions,Number($('mcqSetCount').value));signature=sig();}catch(e){base.classList.remove('set-base-hidden');return;}}}if(!generated.length){base.classList.remove('set-base-hidden');return;}base.classList.add('set-base-hidden');const serial=$('optSerialStyle').value;const layout=$('optLayoutMode').value;const header=base.querySelector('.paperhead');const body=base.querySelector('.paperbody');const page=(title,html,setLabel)=>{const el=document.createElement('div');el.className=base.className.replace('set-base-hidden','')+' set-page';el.style.cssText=base.style.cssText;el.innerHTML=(header?.outerHTML||'')+`<h3 class="set-title">${title}</h3>`+html;el.querySelectorAll('[id]').forEach(n=>n.removeAttribute('id'));el.querySelectorAll('.qtools').forEach(n=>n.remove());el.querySelectorAll('[contenteditable]').forEach(n=>{n.removeAttribute('contenteditable');n.removeAttribute('onblur');});if(setLabel){const tag=document.createElement("div");tag.className="paper-set-number";tag.textContent="Set: "+setLabel;el.querySelector(".paperhead")?.prepend(tag);}extra.append(el);};const block=qs=>`<div class="paperbody" style="${esc(body?.style.cssText||'')}">${qs.map((q,i)=>buildQuestionBlockHtml(q,i,serial,layout)).join('')}</div>`;generated.forEach(s=>page('MCQ Set '+s.label,block(s.questions),s.label));const cq=S.paperQuestions.filter(q=>q.type!=='MCQ');if(cq.length)page('CQ — Common',block(cq));if(S.showAnswerSheet)page('Answer Keys',generated.map(s=>`<section class="key-group"><h4>Set ${s.label}</h4><table class="set-key">${Array.from({length:Math.ceil(s.questions.length/10)},(_,r)=>'<tr>'+Array.from({length:10},(_,i)=>{const q=s.questions[r*10+i];return q?`<td>${formatSerialNum(r*10+i+1,serial)}. ${getOptLabel(q.options.findIndex(o=>o.correct),serial)}</td>`:'<td></td>';}).join('')+'</tr>').join('')}</table></section>`).join(''));$('horizontalAnswerSheet').classList.add('hidden');renderMath(extra);}
+const sig=()=>JSON.stringify([S.paperQuestions.map(q=>[q.id,q.type,q.options?.length]),$('mcqSetCount').value]);
+// Keep shuffle order stable when editing text; options are mapped by original index.
+function syncGenerated(){for(const set of generated) for(const q of set.questions){const source=S.paperQuestions[q._sourceIndex];if(!source)continue;const order=q._optionOrder;Object.assign(q,source);q.options=order.map(i=>source.options[i]);q._optionOrder=order;}}
+function createSets(){return makeMcqSets(S.paperQuestions,Number($('mcqSetCount').value)).map(set=>({...set,questions:set.questions.map(q=>({...q,_sourceIndex:S.paperQuestions.findIndex(x=>x.options?.includes(q.options[0])&&String(x.id)===String(q.id)),_optionOrder:q.options.map(o=>S.paperQuestions.find(x=>x.options?.includes(o)&&String(x.id)===String(q.id)).options.indexOf(o))}))}));}
+
+function buildSets(){if(!S.paperQuestions.some(q=>q.type==='MCQ'))return msg('আগে MCQ নির্বাচন করুন।');try{generated=createSets();signature=sig();draw();extra.scrollIntoView({behavior:'smooth'});}catch(e){msg(e.message);}}
+function draw(){extra.innerHTML='';const base=$('paperPreview');if(signature!==sig()){generated=[];if(Number($('mcqSetCount').value)>1&&S.paperQuestions.some(q=>q.type==='MCQ')){try{generated=createSets();signature=sig();}catch(e){base.classList.remove('set-base-hidden');return;}}}if(!generated.length){base.classList.remove('set-base-hidden');return;}syncGenerated();base.classList.add('set-base-hidden');const serial=$('optSerialStyle').value;const layout=$('optLayoutMode').value;const header=base.querySelector('.paperhead');const body=base.querySelector('.paperbody');const page=(title,html,setLabel)=>{const el=document.createElement('div');el.className=base.className.replace('set-base-hidden','')+' set-page';el.style.cssText=base.style.cssText;el.innerHTML=(header?.outerHTML||'')+`<h3 class="set-title">${title}</h3>`+html;el.querySelectorAll('[id]').forEach(n=>n.removeAttribute('id'));el.querySelectorAll('.paperhead [contenteditable]').forEach(n=>n.removeAttribute('contenteditable'));if(setLabel){const tag=document.createElement("div");tag.className="paper-set-number";tag.textContent="Set: "+setLabel;el.querySelector(".paperhead")?.prepend(tag);}extra.append(el);};const block=qs=>`<div class="paperbody" style="${esc(body?.style.cssText||'')}">${qs.map((q,i)=>{const idx=q._sourceIndex??S.paperQuestions.indexOf(q);let html=buildQuestionBlockHtml(q,i,serial,layout);return html.replace(/(toggleManualBreak|translateSinglePaperQ|replacePaperQ|removePaperQ|syncEditedQText|syncEditedSubQText)\(\d+/g,(_,fn)=>fn+'('+idx).replace(/syncEditedOptText\(\d+, (\d+)/g,(_,j)=>'syncEditedOptText('+idx+', '+(q._optionOrder?.[Number(j)]??j)).replace('draggable="true"','draggable="false"');}).join('')}</div>`;generated.forEach(s=>page('MCQ Set '+s.label,block(s.questions),s.label));const cq=S.paperQuestions.filter(q=>q.type!=='MCQ');if(cq.length)page('CQ — Common',block(cq));if(S.showAnswerSheet)page('Answer Keys',generated.map(s=>`<section class="key-group"><h4>Set ${s.label}</h4><table class="set-key">${Array.from({length:Math.ceil(s.questions.length/10)},(_,r)=>'<tr>'+Array.from({length:10},(_,i)=>{const q=s.questions[r*10+i];return q?`<td>${formatSerialNum(r*10+i+1,serial)}. ${getOptLabel(q.options.findIndex(o=>o.correct),serial)}</td>`:'<td></td>';}).join('')+'</tr>').join('')}</table></section>`).join(''));$('horizontalAnswerSheet').classList.add('hidden');renderMath(extra);}
 $('printSets').onclick=buildSets;const original=renderPaper;renderPaper=function(){original();draw();const dim=sizes[$('paperSize').value]||sizes.A4;const landscape=$('paperOrientation').value==='landscape';document.documentElement.style.setProperty('--qbp-width',dim[landscape?1:0]);document.documentElement.style.setProperty('--qbp-height',dim[landscape?0:1]);};
 $('mcqSetCount').onchange=()=>{generated=[];signature='';renderPaper();};
 const print=()=>{if(!S.paperQuestions.length)return msg('আগে প্রশ্নপত্র তৈরি করুন।');if(Number($('mcqSetCount').value)>1&&S.paperQuestions.some(q=>q.type==='MCQ')&&!generated.length)buildSets();const d=sizes[$('paperSize').value]||sizes.A4;const style=document.createElement('style');style.textContent=`@page{size:${$('paperOrientation').value==='landscape'?d.slice().reverse().join(' '):d.join(' ')};margin:12mm}`;document.head.append(style);window.print();style.remove();};$('printPaper').onclick=print;$('downloadPdfBtn').onclick=print;
@@ -3307,3 +3311,10 @@ if($("removeAllDuplicatesBtn")) { $("removeAllDuplicatesBtn").onclick=()=>msg("�
 
 // v5.1 preview appearance controls
 (()=>{const bar=document.querySelector('.paper-format-bar');if(!bar)return;const label=document.createElement('label');label.textContent='প্রশ্নের রং ';const color=document.createElement('input');color.type='color';color.value='#111111';label.append(color);bar.append(label);color.oninput=()=>document.documentElement.style.setProperty('--question-ink',color.value);})();
+
+// v5.1.1: edit the shared paper, not the database; refresh other sets after focus leaves.
+(()=>{const root=$('printPagesWrapper');let dirty=false;root.addEventListener('focusin',e=>{if(e.target.matches('.qblock [data-raw]')&&e.target.querySelector('.katex'))e.target.textContent=e.target.dataset.raw;});root.addEventListener('input',e=>{if(e.target.closest('.qblock [contenteditable]'))dirty=true;});root.addEventListener('focusout',e=>{if(!dirty||!e.target.closest('.qblock [contenteditable]'))return;dirty=false;const target=e.target;target.dataset.raw=target.innerText.trim();const handler=target.getAttribute('onblur');if(!handler)return; // existing blur handler commits the edit
+queueMicrotask(()=>{for(const page of root.querySelectorAll('.set-page'))for(const field of page.querySelectorAll('[onblur]')){if(field===target||field.getAttribute('onblur')!==handler)continue;field.textContent=target.innerText.trim();field.dataset.raw=field.textContent;renderMath(field);}renderMath(target);});});
+const rules=$('chapterRules')?.closest('.setup-step');if(rules){const filters=document.createElement('div');filters.className='setup-filter-pair';filters.append($('pSource').closest('.formgroup'),$('pBoard').closest('.formgroup'));rules.querySelector('h3').after(filters);}const sets=$('mcqSetCount')?.closest('.setup-step');if(sets)sets.classList.add('setup-set-pair');
+const del=$('removeAllDuplicatesBtn');if(del){del.classList.add('hidden');const observer=new MutationObserver(()=>{if(!del.classList.contains('hidden'))del.classList.add('hidden');});observer.observe(del,{attributes:true,attributeFilter:['class']});}
+})();
