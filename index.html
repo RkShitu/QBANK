@@ -13,7 +13,7 @@
   <script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/contrib/auto-render.min.js"></script>
   <script defer src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
   <script defer src="https://cdnjs.cloudflare.com/ajax/libs/html2pdf.js/0.10.1/html2pdf.bundle.min.js"></script>
-  <link rel="stylesheet" href="style.css">
+  <link rel="stylesheet" href="style.css?v=4.4">
   <style>
     /* ১. প্রশ্ন সেটআপ গ্রিড পাশাপাশি ও কমপ্যাক্ট করা */
     #pop-qsetup .formgrid4 {
@@ -178,7 +178,7 @@
   <aside class="sidebar" id="sidebar">
     <div class="brand">
       <div class="logo">Q</div>
-      <div><b>Question Bank Pro</b><small>MODERN SAAS SUITE v4.2</small></div>
+      <div><b>Question Bank Pro</b><small>MODERN SAAS SUITE v5.0</small></div>
     </div>
 
     <div class="navlabel">পাবলিক মেনু</div>
@@ -221,7 +221,7 @@
       </div>
       <div class="topactions">
         <span id="adminBadge" class="pill">🔒 Public</span>
-        <button type="button" id="connectPublic" class="ghost">Google Sheet সংযোগ</button><span id="status" class="pill">সংযুক্ত নয়</span>
+        <button type="button" id="connectPublic" class="ghost admin-only-ui hidden">Google Sheet সংযোগ</button><span id="status" class="pill">সংযুক্ত নয়</span>
         <button type="button" id="refreshBtn" class="iconbtn" title="সিঙ্ক রিফ্রেশ">🔄</button>
         <button type="button" id="topAdminToggleBtn" class="secondary">🔐 অ্যাডমিন লগইন</button>
         <button type="button" id="lang" class="ghost">English</button>
@@ -350,7 +350,7 @@
           </div>
           <div class="formgroup">
             <label>অধ্যায় (Chapter)</label>
-            <select id="mtChapter"><option value="">সব অধ্যায়</option></select>
+            <select id="mtChapter"><option value="">সব অধ্যায়</option></select><label>টপিক</label><select id="mtTopic"><option value="">সব টপিক</option></select>
           </div>
           <div class="formgroup">
             <label>প্রশ্নের সংখ্যা</label>
@@ -555,7 +555,7 @@
           <input id="fYear" type="number" placeholder="সাল (Year)">
           <select id="fDifficulty"><option value="">সব কঠিনতা</option><option>Easy</option><option>Medium</option><option>Hard</option></select>
           <select id="fLanguage"><option value="">সব ভাষা</option><option>Bangla</option><option>English</option></select>
-          <button type="button" id="quickEnFilterBtn" class="ghost">🇬🇧 English Version</button>
+          
           <select id="fSort">
             <option value="newest">সাজান: নতুন আগে</option>
             <option value="oldest">সাজান: পুরনো আগে</option>
@@ -786,7 +786,7 @@
             </select>
             <select id="paperSize">
               <option value="A4" selected>A4</option>
-              <option value="Legal">Legal</option>
+              <option value="Legal">Legal</option><option value="Letter">Letter</option><option value="A3">A3</option><option value="A5">A5</option><option value="B5">B5</option>
             </select>
             <select id="paperOrientation">
               <option value="portrait">Portrait</option>
@@ -1051,7 +1051,7 @@
     <p class="muted">লগইন ইভেন্ট ডাটাবেজে সংরক্ষিত হবে।</p>
     <div class="formgroup">
       <label>অ্যাডমিন পাসওয়ার্ড</label>
-      <label>Google Apps Script /exec URL</label><input id="loginApiUrl" type="url" placeholder="https://script.google.com/macros/s/.../exec"><input id="adminPassInput" type="password" required placeholder="পাসওয়ার্ড লিখুন...">
+      <input id="adminPassInput" type="password" required placeholder="পাসওয়ার্ড লিখুন...">
     </div>
     <div class="modalfoot">
       <button type="button" id="cancelAdminLogin" class="ghost">বাতিল</button>
@@ -1098,6 +1098,7 @@
 </div>
 
 <div id="toast" class="toast"></div>
-<script src="app.js?v=4.3.1"></script>
+
+<script src="app.js?v=5.0.2"></script>
 </body>
 </html>
