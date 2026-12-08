@@ -13,7 +13,7 @@
   <script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/contrib/auto-render.min.js"></script>
   <script defer src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
   <script defer src="https://cdnjs.cloudflare.com/ajax/libs/html2pdf.js/0.10.1/html2pdf.bundle.min.js"></script>
-  <link rel="stylesheet" href="style.css?v=5.1.2">
+  <link rel="stylesheet" href="style.css?v=5.1.3-integrated">
   <style>
     /* ১. প্রশ্ন সেটআপ গ্রিড পাশাপাশি ও কমপ্যাক্ট করা */
     #pop-qsetup .formgrid4 {
@@ -241,7 +241,7 @@
         </div>
       </div>
 
-      <div class="feature-cards-grid">
+      <section class="home-search-panel"><label for="homeSearch">প্রশ্ন খুঁজুন</label><input id="homeSearch" type="search" placeholder="প্রশ্ন, অধ্যায়, টপিক, বোর্ড বা সাল লিখুন…" autocomplete="off"><div id="homeSearchResults" aria-live="polite"></div></section><div class="feature-cards-grid">
         <div class="feat-card" data-goto="bank">
           <div class="feat-icon">📚</div>
           <h3>স্মার্ট প্রশ্ন ব্যাংক</h3>
@@ -250,7 +250,7 @@
         <div class="feat-card" data-goto="paper">
           <div class="feat-icon">📄</div>
           <h3>প্রশ্নপত্র জেনারেটর ও নিজে বাছুন</h3>
-          <p>অটো-জেনারেট বা নিজে প্রশ্ন বেছে নিয়ে ১, ২ বা ৩ কলামে প্রশ্নপত্র সাজান এবং Word (.doc) ও PDF ডাউনলোড করুন।</p>
+          <p>অটো-জেনারেট বা নিজে প্রশ্ন বেছে নিয়ে ১, ২ বা ৩ কলামে প্রশ্নপত্র সাজান এবং Word (.docx) ও PDF ডাউনলোড করুন।</p>
         </div>
         <div class="feat-card" data-goto="mocktest">
           <div class="feat-icon">⏱️</div>
@@ -610,9 +610,9 @@
           </div>
           <div class="rowgap">
             <button id="generate" type="button" class="primary">⚡ প্রশ্নপত্র তৈরি করুন</button>
-            <button id="downloadDocxBtn" type="button" class="secondary">📝 Word (.doc)</button>
+            <button id="downloadDocxBtn" type="button" class="secondary">📝 Word (.docx)</button>
             <button id="downloadPdfBtn" type="button" class="secondary">📕 PDF</button>
-            <select id="mcqSetCount" aria-label="MCQ সেট সংখ্যা"><option value="4">৪ সেট</option><option value="5">৫ সেট</option><option value="1">১ সেট</option></select><button type="button" id="printSets" class="secondary">MCQ সেট ও উত্তরমালা</button><button id="printPaper" type="button" class="ghost">🖨️ প্রিন্ট</button>
+            <select id="mcqSetCount" aria-label="MCQ সেট সংখ্যা"><option value="4">৪ সেট</option><option value="5">৫ সেট</option><option value="1">১ সেট</option></select><button type="button" id="printSets" class="secondary">MCQ সেট ও উত্তরমালা</button><button id="printExplanation" type="button" class="secondary">ব্যাখ্যাসহ প্রিন্ট</button><button id="printPaper" type="button" class="ghost">🖨️ প্রিন্ট</button>
           </div>
         </div>
       </div>
@@ -1091,6 +1091,6 @@
 
 <div id="toast" class="toast"></div>
 
-<script src="app.js?v=5.1.2"></script>
+<script src="app.js?v=5.1.3-integrated"></script>
 </body>
 </html>
