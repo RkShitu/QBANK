@@ -1,0 +1,8 @@
+# Question Bank Pro — updated
+1. Back up your Google Sheet. Open Extensions > Apps Script in that sheet. Replace Code.gs with the supplied Code.gs. Run setupDatabase from the editor and authorize.
+2. In Settings sheet, set key `admin_password` and value to a unique strong password (at least 8 characters; format as plain text). No default login. Keep sheet private.
+3. Deploy > New deployment > Web app, execute as Me, access Anyone. Copy /exec URL. Redeploy a new version after backend changes.
+4. Host index.html, app.js and style.css together (HTTPS). Open Google Sheet সংযোগ, enter URL and Test. Login with sheet password. URL is stored locally. Refresh manually or wait 60 seconds while page is visible.
+5. Manual question editor: class, subject, chapter, topic filters. Select questions; apply to paper. Choose 4 or 5 MCQ sets and MCQ সেট ও উত্তরমালা. Print popup to PDF. CQ appears once. Option-dependent answers such as all of the above are kept in order where recognized. Fewer MCQs than sets may repeat question order. Set generation is not persisted in Sheet history.
+6. Paste TSV with header in Settings; existing Excel import remains. Exact normalized duplicates with matching academic path and answers are grouped for public/manual search; original rows remain available to admin. Distinct board/year occurrences are retained. Arbitrary prose/OCR is not parsed.
+7. Public bootstrap intentionally exposes question data and answers; do not use for confidential exam banks. Admin mutation requires a short-lived cache token, which may expire early. Password is stored in private Sheet as requested. Login is not multi-user. Live Apps Script and browser/device tests still required. Existing local URL may need replacing on old browsers.
