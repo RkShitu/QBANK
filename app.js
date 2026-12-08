@@ -1,11 +1,12 @@
 const $ = id => document.getElementById(id);
+const storage = (() => { try { const s = window.localStorage; s.getItem("qbp_api"); return s; } catch (_) { const m = new Map(); return {getItem:k=>m.get(k)??null,setItem:(k,v)=>m.set(k,String(v)),removeItem:k=>m.delete(k)}; } })();
 const DEFAULT_API_URL = "";
 
 const S = {
-  api: (localStorage.getItem("qbp_api") || DEFAULT_API_URL).trim(),
-  lang: localStorage.getItem("qbp_lang") || "bn",
-  generalFont: localStorage.getItem("qbp_general_font") || "'Kalpurush', 'Hind Siliguri', 'Inter', system-ui, sans-serif",
-  generalFontSize: localStorage.getItem("qbp_general_font_size") || "16px",
+  api: (storage.getItem("qbp_api") || DEFAULT_API_URL).trim(),
+  lang: storage.getItem("qbp_lang") || "bn",
+  generalFont: storage.getItem("qbp_general_font") || "'Kalpurush', 'Hind Siliguri', 'Inter', system-ui, sans-serif",
+  generalFontSize: storage.getItem("qbp_general_font_size") || "16px",
   isAdmin: false,
   token: "",
   sheetAdminPass: "",
@@ -28,7 +29,7 @@ const S = {
   mock: { candidateName: "", chapterLabel: "", questions: [], answers: {}, secondsLeft: 0, timerId: null }
 };
 
-const PUBLIC_VIEWS = ["dashboard", "bank", "mocktest", "paper", "settings"];
+const PUBLIC_VIEWS = ["dashboard", "bank", "mocktest", "paper"];
 const TYPES = ["MCQ", "CQ", "Short Question", "Broad Question", "Image-based Question"];
 const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 
@@ -126,8 +127,10 @@ function hydrateQuestionsAndAcademicAuto() {
     return found;
   };
 
+  S.boards = S.boards.filter(b=>!/[0-9০-৯]/.test(b.name));
   const ensureBoard = rawBoard => {
     const bName = String(rawBoard ?? "").trim();
+    if(bName.includes(",")){bName.split(",").forEach(ensureBoard);return;}
     if (!bName) return;
     const exists = S.boards.some(b => normKey(b.name) === normKey(bName));
     if (!exists) {
@@ -150,6 +153,7 @@ function hydrateQuestionsAndAcademicAuto() {
     if (!item.difficulty) item.difficulty = String(item.Difficulty || item.difficulty || "Medium").trim();
     if (!item.board) item.board = String(item.Board || item.board || "").trim();
     if (!item.year) item.year = String(item.Year || item.year || "").trim();
+    normalizeBoardRecord(item);
     if (!item.sourceType) item.sourceType = String(item.Source || item.source || item.sourceType || "Own Questions").trim();
     if (!item.language) item.language = String(item.Language || item.language || "Bangla").trim();
     if (!item.tags) item.tags = String(item.Tags || item.tags || "").trim();
@@ -246,8 +250,8 @@ function msg(t) {
 function applyGeneralFont(fontVal, sizeVal) {
   S.generalFont = fontVal || "'Kalpurush', 'Hind Siliguri', 'Inter', system-ui, sans-serif";
   S.generalFontSize = sizeVal || "16px";
-  localStorage.setItem("qbp_general_font", S.generalFont);
-  localStorage.setItem("qbp_general_font_size", S.generalFontSize);
+  storage.setItem("qbp_general_font", S.generalFont);
+  storage.setItem("qbp_general_font_size", S.generalFontSize);
   document.documentElement.style.setProperty("--app-font", S.generalFont);
   document.documentElement.style.setProperty("--base-size", S.generalFontSize);
   document.body.style.fontFamily = S.generalFont;
@@ -258,17 +262,17 @@ function applyGeneralFont(fontVal, sizeVal) {
 
 function saveLocalExtras() {
   try {
-    localStorage.setItem("qbp_pending_questions", JSON.stringify(S.pendingQuestions));
-    localStorage.setItem("qbp_leaderboard", JSON.stringify(S.leaderboard));
-    localStorage.setItem("qbp_admin_login_logs", JSON.stringify(S.adminLoginLogs));
+    storage.setItem("qbp_pending_questions", JSON.stringify(S.pendingQuestions));
+    storage.setItem("qbp_leaderboard", JSON.stringify(S.leaderboard));
+    storage.setItem("qbp_admin_login_logs", JSON.stringify(S.adminLoginLogs));
   } catch (_) {}
 }
 
 function loadLocalExtras() {
   try {
-    const p = JSON.parse(localStorage.getItem("qbp_pending_questions") || "[]");
-    const l = JSON.parse(localStorage.getItem("qbp_leaderboard") || "[]");
-    const logs = JSON.parse(localStorage.getItem("qbp_admin_login_logs") || "[]");
+    const p = JSON.parse(storage.getItem("qbp_pending_questions") || "[]");
+    const l = JSON.parse(storage.getItem("qbp_leaderboard") || "[]");
+    const logs = JSON.parse(storage.getItem("qbp_admin_login_logs") || "[]");
     if (Array.isArray(p) && p.length) S.pendingQuestions = p;
     if (Array.isArray(l) && l.length) S.leaderboard = l;
     if (Array.isArray(logs) && logs.length && !S.adminLoginLogs.length) S.adminLoginLogs = logs;
@@ -430,6 +434,7 @@ function openAdminLoginModal() {
     return;
   }
   if ($("adminPassInput")) $("adminPassInput").value = "";
+  $("loginApiUrl").value=S.api;
   if ($("adminLoginModal")) {
     $("adminLoginModal").classList.remove("hidden");
     $("adminPassInput")?.focus();
@@ -447,10 +452,15 @@ if ($("adminLoginForm")) {
     const pw = $("adminPassInput").value.trim();
 
     try {
-      const r = await api("verifyAdmin", {password:pw}, {forcePost:true});
+      const previous = S.api;
+      const candidate = $("loginApiUrl").value.trim() || previous;
+      if (!/^https:\/\/script\.google\.com\/macros\/s\/[\w-]+\/exec$/.test(candidate)) throw Error("সঠিক Apps Script /exec URL দিন");
+      S.api = candidate;
+      let r; try { r = await api("verifyAdmin", {password:pw}, {forcePost:true}); } finally { S.api = previous; }
+      if(r.authenticated && r.token){ S.api=candidate; storage.setItem("qbp_api",candidate); $("apiUrl").value=candidate; }
       if (!r.authenticated || !r.token) return msg("ভুল পাসওয়ার্ড অথবা Settings শিটে পাসওয়ার্ড নেই।");
       S.token=r.token; S.isAdmin=true; $("adminLoginModal").classList.add("hidden");
-      await recordAdminLoginToDB("Success"); applyAdminState(); msg("লগইন সফল");
+      applyAdminState(); recordAdminLoginToDB("Success"); msg("লগইন সফল"); refresh();
     } catch(e) { msg(e.message); }
 
   };
@@ -476,7 +486,8 @@ async function refresh() {
     return false;
   }
   try {
-    const r = await api("bootstrap", {}, { showLoader: S.questions.length === 0 });
+    conn(false, "ডেটাবেস সিঙ্ক হচ্ছে…");
+    const r = await api("bootstrap", {}, { showLoader: false });
     if (r.data && typeof r.data === "object") {
       Object.assign(S, r.data);
     }
@@ -543,6 +554,7 @@ function renderAll() {
   renderBank();
   renderManualFilters();
   renderManualCards();
+  renderPaperSelectors();
   renderMockSelectors();
   renderLeaderboard();
   renderPendingQueue();
@@ -712,6 +724,7 @@ function renderRecent() {
 function renderMockSelectors() {
   if (!$("mtClass")) return;
   const fill = (el, list, lbl) => {
+    if (!el) return;
     const v = el.value;
     el.innerHTML = `<option value="">${lbl}</option>` + list.map(x => `<option value="${x.id}">${esc(x.name)}</option>`).join("");
     el.value = v;
@@ -1495,6 +1508,7 @@ function renderFilters() {
   $("fChapter").innerHTML = `<option value="">সব অধ্যায় (Chapter)</option>` + availChapters.map(x => `<option value="${x.id}">${esc(x.name)}</option>`).join("");
   $("fChapter").value = availChapters.some(c => String(c.id) === String(curChap)) ? curChap : "";
 
+  fillTopics("fTopic", $("fChapter").value, availChapters);
   if ($("bulkMoveChapter")) {
     const curBulkChap = $("bulkMoveChapter").value;
     $("bulkMoveChapter").innerHTML = `<option value="">অধ্যায় পরিবর্তন করুন...</option>` + S.chapters.map(x => `<option value="${x.id}">${esc(x.name)}</option>`).join("");
@@ -1523,10 +1537,10 @@ function filteredQuestions() {
       (!q || [x.text, optText, x.board, x.year, x.tags, clsName(x.classId), subjName(x.subjectId), chapName(x.chapterId)].join(" ").toLowerCase().includes(q)) &&
       (!cls || String(x.classId) === String(cls)) &&
       (!sub || String(x.subjectId) === String(sub)) &&
-      (!chap || String(x.chapterId) === String(chap)) &&
+      (!chap || String(x.chapterId) === String(chap)) && (!$("fTopic").value || x.topicId===$("fTopic").value) &&
       (!type || x.type === type) &&
       (!src || x.sourceType === src) &&
-      (!brd || String(x.board).split(/[,;|]+/).some(v=>normKey(v)===normKey(brd))) &&
+      (!brd || boardMatch(x,brd)) &&
       (!yr || String(x.year).split(/[^0-9০-৯]+/).includes(yr)) &&
       (!diff || normKey(x.difficulty) === normKey(diff)) &&
       (!lang || normKey(x.language) === normKey(lang)) &&
@@ -1543,14 +1557,14 @@ function filteredQuestions() {
 if ($("fClass")) {
   $("fClass").addEventListener("change", () => { renderFilters(); renderBank(); });
   $("fSubject").addEventListener("change", () => { renderFilters(); renderBank(); });
-  ["search", "fChapter", "fType", "fSource", "fBoard", "fYear", "fDifficulty", "fLanguage", "fFavOnly", "fSort"].forEach(id => {
+  ["search", "fTopic", "fChapter", "fType", "fSource", "fBoard", "fYear", "fDifficulty", "fLanguage", "fFavOnly", "fSort"].forEach(id => {
     if ($(id)) $(id).addEventListener(id === "search" || id === "fYear" ? "input" : "change", renderBank);
   });
 }
 
 if ($("resetFiltersBtn")) {
   $("resetFiltersBtn").onclick = () => {
-    ["search", "fClass", "fSubject", "fChapter", "fType", "fSource", "fBoard", "fYear", "fDifficulty", "fLanguage"].forEach(id => { if ($(id)) $(id).value = ""; });
+    ["search", "fClass", "fSubject", "fChapter", "fTopic", "fType", "fSource", "fBoard", "fYear", "fDifficulty", "fLanguage"].forEach(id => { if ($(id)) $(id).value = ""; });
     if ($("fSort")) $("fSort").value = "newest";
     if ($("fFavOnly")) $("fFavOnly").checked = false;
     renderFilters();
@@ -1810,8 +1824,8 @@ function renderManualFilters() {
   $("mChapter").innerHTML = `<option value="">সব অধ্যায়</option>` + chaps.map(x => `<option value="${x.id}">${esc(x.name)}</option>`).join("");
   $("mChapter").value = chaps.some(c => String(c.id) === String(curChap)) ? curChap : "";
 
-  const topic = $("mTopic"); const oldTopic = topic.value;
-  topic.innerHTML = '<option value="">সব টপিক</option>' + S.topics.filter(t=>chaps.some(c=>String(c.id)===String(t.chapterId)) && (!$("mChapter").value || String(t.chapterId)===$("mChapter").value)).map(t=>`<option value="${esc(t.id)}">${esc(t.name)}</option>`).join(""); topic.value=oldTopic; if(topic.selectedIndex<0) topic.value="";
+  const topic = $("mTopic"); if (topic) { const oldTopic = topic.value;
+  topic.innerHTML = '<option value="">সব টপিক</option>' + S.topics.filter(t=>chaps.some(c=>String(c.id)===String(t.chapterId)) && (!$("mChapter").value || String(t.chapterId)===$("mChapter").value)).map(t=>`<option value="${esc(t.id)}">${esc(t.name)}</option>`).join(""); topic.value=oldTopic; if(topic.selectedIndex<0) topic.value=""; }
   const curBrd = $("mBoard").value;
   $("mBoard").innerHTML = `<option value="">সব বোর্ড</option>` + S.boards.map(b => `<option value="${esc(b.name)}">${esc(b.name)}</option>`).join("");
   $("mBoard").value = S.boards.some(b => String(b.name) === String(curBrd)) ? curBrd : "";
@@ -1836,7 +1850,7 @@ function getManualFilteredQuestions() {
       (!chap || String(q.chapterId) === String(chap)) &&
       (!$("mTopic").value || String(q.topicId) === $("mTopic").value) &&
       (!type || q.type === type) &&
-      (!brd || String(q.board).split(/[,;|]+/).some(v=>normKey(v)===normKey(brd))) &&
+      (!brd || boardMatch(q,brd)) &&
       (!yr || String(q.year).split(/[^0-9০-৯]+/).includes(yr)) &&
       (!diff || normKey(q.difficulty) === normKey(diff))
     );
@@ -1956,12 +1970,15 @@ document.querySelectorAll("[data-pmode]").forEach(btn => {
 function renderPaperSelectors() {
   if (!$("pClass")) return;
   const fill = (el, list, lbl) => {
+    if (!el) return;
     const v = el.value;
     el.innerHTML = `<option value="">${lbl}</option>` + list.map(x => `<option value="${x.id}">${esc(x.name)}</option>`).join("");
-    if (v) el.value = v;
+    if (v) el.value = v; if(el.selectedIndex<0) el.value="";
   };
   fill($("pClass"), S.classes, "সব শ্রেণি (Class)");
-  fill($("pSubject"), S.subjects, "সব বিষয় (Subject)");
+  fill($("pSubject"), S.subjects.filter(x=>!$("pClass").value || !x.classId || x.classId===$("pClass").value), "সব বিষয় (Subject)");
+  const chapters=S.chapters.filter(x=>!$("pSubject").value || x.subjectId===$("pSubject").value);
+  fill($("pChapter"),chapters,"সব অধ্যায়"); fillTopics("pTopic",$("pChapter").value,chapters);
   if ($("pBoard")) $("pBoard").innerHTML = `<option value="">সকল বোর্ড</option>` + S.boards.map(b => `<option value="${esc(b.name)}">${esc(b.name)}</option>`).join("");
 }
 
@@ -2123,11 +2140,11 @@ if ($("generate")) {
       .filter(x => x.id);
     const rSum = rules.reduce((a, b) => a + b.pct, 0);
 
-    const pool = S.questions.filter(q =>
+    const pool = groupedQuestions(S.questions).filter(q =>
       (!classId || !q.classId || String(q.classId) === String(classId)) &&
       (!subjectId || String(q.subjectId) === String(subjectId)) &&
       (!$("pSource")?.value || q.sourceType === $("pSource").value) &&
-      (!$("pBoard")?.value || normKey(q.board) === normKey($("pBoard").value))
+      (!$("pBoard")?.value || boardMatch(q,$("pBoard").value)) && (!$("pChapter")?.value || q.chapterId===$("pChapter")?.value) && (!$("pTopic")?.value || q.topicId===$("pTopic")?.value)
     );
 
     const warnings = [];
@@ -3021,8 +3038,8 @@ function renderUploadLogs() {
   </tr>`).join("");
 }
 
-if ($("saveUrl")) $("saveUrl").onclick = () => { S.api = $("apiUrl").value.trim(); localStorage.setItem("qbp_api", S.api); msg("Web App URL সংরক্ষিত হয়েছে।"); };
-if ($("testUrl")) $("testUrl").onclick = async () => { S.api = $("apiUrl").value.trim(); localStorage.setItem("qbp_api", S.api); await refresh(); };
+if ($("saveUrl")) $("saveUrl").onclick = () => { if(!S.isAdmin)return; msg("নতুন URL যাচাই করতে লগআউট করে নতুন URL দিয়ে লগইন করুন।"); };
+if ($("testUrl")) $("testUrl").onclick = async () => { if(!S.isAdmin)return; await refresh(); };
 if ($("migrateDbBtn")) {
   $("migrateDbBtn").onclick = async () => {
     if (!confirm("বিদ্যমান ডেটা অক্ষুণ্ণ রেখে ডাটাবেস v4.2-তে আপগ্রেড করতে চান?")) return;
@@ -3081,7 +3098,7 @@ if ($("restoreFileInput")) {
 if ($("lang")) {
   $("lang").onclick = () => {
     S.lang = S.lang === "bn" ? "en" : "bn";
-    localStorage.setItem("qbp_lang", S.lang);
+    storage.setItem("qbp_lang", S.lang);
     document.querySelectorAll("[data-en][data-bn]").forEach(x => (x.textContent = x.dataset[S.lang]));
     $("lang").textContent = S.lang === "bn" ? "English" : "বাংলা";
   };
@@ -3094,7 +3111,7 @@ loadLocalExtras();
 hydrateQuestionsAndAcademicAuto();
 syncModeInputs();
 renderAll();
-if (S.api) refresh(); else conn(false, "সংযুক্ত নয়");
+if (S.api) setTimeout(refresh,0); else conn(false, "সংযুক্ত নয়");
 
 /* ENHANCEMENTS: ENGLISH FILTER, POPOVER CONFIG, FIT-TO-SCREEN & FULL PAPER TRANSLATION */
 if ($("quickEnFilterBtn")) {
@@ -3208,8 +3225,8 @@ if ($("translateAllBtn")) {
   };
 }
 
-$("connectPublic").onclick = () => nav("settings");
-localStorage.removeItem("qbp_admin_pass");
+if ($("connectPublic")) $("connectPublic").onclick = () => S.isAdmin ? nav("settings") : openAdminLoginModal();
+storage.removeItem("qbp_admin_pass");
 let syncBusy=false;
 setInterval(async()=>{if(!S.api || syncBusy || document.hidden || document.querySelector(".view.active")?.id === "view-settings") return; syncBusy=true; try { await refresh(); } finally {syncBusy=false;}},60000);
 function makeMcqSets(questions,count) {
@@ -3217,7 +3234,7 @@ function makeMcqSets(questions,count) {
  if(mcqs.some(q=>!q.options || q.options.filter(o=>o.correct).length!==1)) throw Error("প্রতিটি MCQ-তে একটি সঠিক উত্তর নির্ধারণ করুন।");
  const base=shuffle(mcqs); return Array.from({length:count},(_,i)=>({label:String.fromCharCode(65+i),questions:base.slice(i%base.length).concat(base.slice(0,i%base.length)).map(q=>({...q,options: /উপরের সব|উপরের কোন|all of the above|none of the above|both [ab]/i.test(q.options.map(o=>o.text).join(" ")) ? q.options.slice() : shuffle(q.options)}))}));
 }
-$("printSets").onclick=()=>{
+if ($("printSets")) $("printSets").onclick=()=>{
  try {
  const sets=makeMcqSets(S.paperQuestions,Number($("mcqSetCount").value)); if(!sets[0]?.questions.length) return msg("আগে MCQ নির্বাচন করুন।");
  const w=window.open("","_blank"); if(!w) return msg("পপআপ অনুমতি দিন।");
@@ -3225,8 +3242,8 @@ $("printSets").onclick=()=>{
  const pages=sets.map(s=>`<section><h2>${title}</h2><h3>${esc($("pExam")?.value||"")} — MCQ Set ${s.label}</h3><div class="questions">${s.questions.map((q,i)=>buildQuestionBlockHtml(q,i,serial,"grid")).join("")}</div></section>`).join("");
  const cq=S.paperQuestions.filter(q=>q.type!=="MCQ");
  const other=cq.length?`<section><h2>${title}</h2><h3>CQ / অন্যান্য (সকল সেটের জন্য)</h3>${cq.map((q,i)=>buildQuestionBlockHtml(q,i,serial,"grid")).join("")}</section>`:"";
- const keys=`<section><h2>উত্তরমালা</h2>${sets.map(s=>`<h3>Set ${s.label}</h3><div class="keys">${s.questions.map((q,i)=>`<span>${formatSerialNum(i+1,serial)}. ${getOptLabel(q.options.findIndex(o=>o.correct),serial)}</span>`).join("")}</div>`).join("")}</section>`;
- w.document.write(`<!doctype html><html lang="bn"><meta charset="utf-8"><title>MCQ Sets</title><style>body{font-family:Arial,sans-serif;margin:20px}section{break-after:page}section:last-child{break-after:auto}h2,h3{text-align:center}.questions{columns:2;column-gap:24px}.qblock{break-inside:avoid;margin:0 0 12px}.qtools{display:none}.opts,.keys{display:grid;grid-template-columns:repeat(2,1fr);gap:5px}.keys{grid-template-columns:repeat(5,1fr)}@media print{button{display:none}}</style><button onclick="window.print()">Print / PDF</button>${pages}${other}${keys}</html>`); w.document.close(); w.document.querySelectorAll('[contenteditable]').forEach(e=>{e.removeAttribute('contenteditable');e.removeAttribute('onblur')});
+ const keys=`<section><h2>উত্তরমালা</h2>${sets.map(s=>`<h3>Set ${s.label}</h3><table class="keytable">${Array.from({length:Math.ceil(s.questions.length/10)},(_,r)=>`<tr>${s.questions.slice(r*10,r*10+10).map((q,i)=>`<td>${formatSerialNum(r*10+i+1,serial)}. ${getOptLabel(q.options.findIndex(o=>o.correct),serial)}</td>`).join("")}</tr>`).join("")}</table>`).join("")}</section>`;
+ w.document.write(`<!doctype html><html lang="bn"><meta charset="utf-8"><title>MCQ Sets</title><style>body{font-family:Arial,sans-serif;margin:20px}.keytable{border-collapse:collapse;width:100%;table-layout:fixed}.keytable td{border:1px solid #555;padding:6px;text-align:center}section{break-after:page}section:last-child{break-after:auto}h2,h3{text-align:center}.questions{columns:2;column-gap:24px}.qblock{break-inside:avoid;margin:0 0 12px}.qtools{display:none}.opts,.keys{display:grid;grid-template-columns:repeat(2,1fr);gap:5px}.keys{grid-template-columns:repeat(10,1fr)}@media print{button{display:none}}</style><button onclick="window.print()">Print / PDF</button>${pages}${other}${keys}</html>`); w.document.close(); w.document.querySelectorAll('[contenteditable]').forEach(e=>{e.removeAttribute('contenteditable');e.removeAttribute('onblur')});
  } catch(e){msg(e.message);}
 };
 
@@ -3236,3 +3253,11 @@ function groupedQuestions(rows) {
  return [...groups.values()];
 }
 const pasteBox=document.createElement('div'); pasteBox.className='card'; pasteBox.innerHTML='<h3>Google Sheets / Excel থেকে কপি-পেস্ট</h3><p>MCQ: Class, Subject, Chapter, Topic, Question, Option A, Option B, Option C, Option D, Right Answer, Board, Year (প্রথম লাইনে header)</p><textarea id="pasteRows" rows="5" style="width:100%" placeholder="Tab-separated rows"></textarea><button id="pasteImport" type="button">Import MCQ</button>'; $('view-settings').appendChild(pasteBox); $('pasteImport').onclick=async()=>{if(!S.isAdmin)return msg('আগে লগইন করুন');try{const lines=$('pasteRows').value.trim().split(/\r?\n/);const headers=lines.shift().split('\t').map(x=>x.trim());if(!headers.includes('Question')||!headers.includes('Subject'))throw Error('Question ও Subject header প্রয়োজন');const rows=lines.filter(Boolean).map(line=>{const cells=line.split('\t');if(cells.length!==headers.length)throw Error('কলাম সংখ্যা মিলছে না');return Object.fromEntries(headers.map((h,i)=>[h,cells[i]]));});const r=await api('bulkImport',{rows,meta:{defaultType:'MCQ',fileName:'Paste TSV'}});msg(`Imported ${r.imported}; duplicate ${r.duplicates}; failed ${r.failed}`);await refresh();}catch(e){msg(e.message);}};
+
+function fillTopics(id,chapter,chapters){const el=$(id);if(!el)return;const old=el.value;el.innerHTML='<option value="">সব টপিক</option>'+S.topics.filter(t=>chapter?t.chapterId===chapter:chapters.some(c=>c.id===t.chapterId)).map(t=>`<option value="${esc(t.id)}">${esc(t.name)}</option>`).join('');el.value=old;if(el.selectedIndex<0)el.value='';}
+function normalizeBoardRecord(q){const aliases={db:'Dhaka',dhaka:'Dhaka',ctgb:'Chattogram',ctg:'Chattogram',chattogram:'Chattogram',chittagong:'Chattogram',rb:'Rajshahi',cb:'Cumilla',jb:'Jashore',sb:'Sylhet',bb:'Barishal',dinb:'Dinajpur',mb:'Mymensingh',mat:'Medical Admission',dat:'Dental Admission'};const years=[];const boards=[];for(const part of String(q.board||'').split(/[,;|]+/)){const m=part.match(/(?:[:’'‘]|\s)\s*(\d{2}|\d{4})\s*$/);if(m)years.push(m[1].length===2?'20'+m[1]:m[1]);const name=(m?part.slice(0,m.index):part).trim();const key=name.toLowerCase().replace(/[^a-z]/g,'');if(name)boards.push(aliases[key]||name);}q.board=[...new Set(boards)].join(', ');if(years.length)q.year=[...new Set(years)].join(', ');if(boards.some(b=>/admission/i.test(b)))q.sourceType='Admission Questions';}
+function boardMatch(q,b){return String(q.board||'').split(/[,;|]+/).some(v=>normKey(v)===normKey(b));}
+$('fChapter').addEventListener('change',()=>{renderFilters();renderBank();});
+for(const id of ['pClass','pSubject','pChapter']) $(id)?.addEventListener('change',renderPaperSelectors);
+if ($('pickFromSetup')) $('pickFromSetup').onclick=()=>{for(const [a,b] of [['pClass','mClass'],['pSubject','mSubject'],['pChapter','mChapter'],['pTopic','mTopic']]){renderManualFilters();$(b).value=$(a).value;}switchPaperSubTab('manual');};
+$('pTopic')?.addEventListener('change',()=>{$('pickFromSetup')?.click();});
