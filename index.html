@@ -542,7 +542,7 @@
           <input id="search" placeholder="🔍 প্রশ্ন, অপশন, বোর্ড, সাল বা ট্যাগ লিখুন...">
           <select id="fClass"><option value="">সব শ্রেণি (Class)</option></select>
           <select id="fSubject"><option value="">সব বিষয় (Subject)</option></select>
-          <select id="fChapter"><option value="">সব অধ্যায় (Chapter)</option></select>
+          <select id="fChapter"><option value="">সব অধ্যায় (Chapter)</option></select><select id="fTopic"><option value="">সব টপিক</option></select>
           <select id="fType">
             <option value="">সব ধরন (Type)</option>
             <option>MCQ</option><option>CQ</option><option>Short Question</option><option>Broad Question</option><option>Image-based Question</option>
@@ -648,7 +648,7 @@
             <div class="formgrid4">
               <div class="formgroup"><label>শ্রেণি (Class)</label><select id="pClass"></select></div>
               <div class="formgroup"><label>বিষয় (Subject)</label><select id="pSubject"></select></div>
-              <div class="formgroup" id="mcqCountGroup"><label>MCQ সংখ্যা</label><input id="pMcqTarget" type="number" min="0" value="15"></div>
+              <div class="formgroup"><label>অধ্যায়</label><select id="pChapter"></select></div><div class="formgroup"><label>টপিক</label><select id="pTopic"></select></div><button type="button" id="pickFromSetup">প্রশ্ন বাছাই করুন</button><div class="formgroup" id="mcqCountGroup"><label>MCQ সংখ্যা</label><input id="pMcqTarget" type="number" min="0" value="15"></div>
               <div class="formgroup" id="cqCountGroup"><label>CQ সংখ্যা</label><input id="pCqTarget" type="number" min="0" value="4"></div>
               <div class="formgroup"><label>বহুপদী MCQ</label><input id="polyMcqCount" type="number" min="0" value="3"></div>
               <div class="formgroup"><label>বহুপদী %</label><input id="polyMcqPct" type="number" min="0" max="100" value="0"></div>
@@ -1051,7 +1051,7 @@
     <p class="muted">লগইন ইভেন্ট ডাটাবেজে সংরক্ষিত হবে।</p>
     <div class="formgroup">
       <label>অ্যাডমিন পাসওয়ার্ড</label>
-      <input id="adminPassInput" type="password" required placeholder="পাসওয়ার্ড লিখুন...">
+      <label>Google Apps Script /exec URL</label><input id="loginApiUrl" type="url" placeholder="https://script.google.com/macros/s/.../exec"><input id="adminPassInput" type="password" required placeholder="পাসওয়ার্ড লিখুন...">
     </div>
     <div class="modalfoot">
       <button type="button" id="cancelAdminLogin" class="ghost">বাতিল</button>
@@ -1098,6 +1098,6 @@
 </div>
 
 <div id="toast" class="toast"></div>
-<script src="app.js"></script>
+<script src="app.js?v=4.3.1"></script>
 </body>
 </html>
