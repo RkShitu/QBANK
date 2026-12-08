@@ -350,7 +350,7 @@
           </div>
           <div class="formgroup">
             <label>অধ্যায় (Chapter)</label>
-            <select id="mtChapter"><option value="">সব অধ্যায়</option></select><label>টপিক</label><select id="mtTopic"><option value="">সব টপিক</option></select>
+            <select id="mtChapter"><option value="">সব অধ্যায়</option></select></div><div class="formgroup"><label for="mtTopic">টপিক</label><select id="mtTopic"><option value="">সব টপিক</option></select>
           </div>
           <div class="formgroup">
             <label>প্রশ্নের সংখ্যা</label>
@@ -648,17 +648,13 @@
             <div class="formgrid4">
               <div class="formgroup"><label>শ্রেণি (Class)</label><select id="pClass"></select></div>
               <div class="formgroup"><label>বিষয় (Subject)</label><select id="pSubject"></select></div>
-              <div class="formgroup"><label>অধ্যায়</label><select id="pChapter"></select></div><div class="formgroup"><label>টপিক</label><select id="pTopic"></select></div><button type="button" id="pickFromSetup">প্রশ্ন বাছাই করুন</button><div class="formgroup" id="mcqCountGroup"><label>MCQ সংখ্যা</label><input id="pMcqTarget" type="number" min="0" value="15"></div>
+              <div class="formgroup"><label>অধ্যায়</label><select id="pChapter"></select></div><div class="formgroup"><label>টপিক</label><select id="pTopic"></select></div><button type="button" id="pickFromSetup" class="primary">প্রশ্ন বাছাই করুন</button><div class="formgroup" id="mcqCountGroup"><label>MCQ সংখ্যা</label><input id="pMcqTarget" type="number" min="0" value="15"></div>
               <div class="formgroup" id="cqCountGroup"><label>CQ সংখ্যা</label><input id="pCqTarget" type="number" min="0" value="4"></div>
               <div class="formgroup"><label>বহুপদী MCQ</label><input id="polyMcqCount" type="number" min="0" value="3"></div>
               <div class="formgroup"><label>বহুপদী %</label><input id="polyMcqPct" type="number" min="0" max="100" value="0"></div>
               <div class="formgroup"><label>জ্ঞান %</label><input id="knowledgePct" type="number" min="0" max="100" value="40"></div>
-              <div class="formgroup"><label>অনুধাবন % / প্রয়োগ %</label>
-                <div class="formgrid2">
-                  <input id="comprehensionPct" type="number" min="0" max="100" value="30" title="অনুধাবন %">
-                  <input id="applicationPct" type="number" min="0" max="100" value="30" title="প্রয়োগ %">
-                </div>
-              </div>
+              <div class="formgroup"><label for="comprehensionPct">অনুধাবন %</label><input id="comprehensionPct" type="number" min="0" max="100" value="30"></div>
+              <div class="formgroup"><label for="applicationPct">প্রয়োগ %</label><input id="applicationPct" type="number" min="0" max="100" value="30"></div>
             </div>
             <div style="margin-top:10px;">
               <button id="generateBottomBtn" type="button" class="primary" onclick="document.getElementById('generate').click()">⚡ প্রশ্নপত্র তৈরি করুন</button>
@@ -1099,6 +1095,6 @@
 
 <div id="toast" class="toast"></div>
 
-<script src="app.js?v=5.0.2"></script>
+<script src="app.js?v=5.1"></script>
 </body>
 </html>
