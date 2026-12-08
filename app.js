@@ -742,7 +742,7 @@ if ($("mtSubject")) {
   };
 }
 
-function updateMockTopics(){const el=$("mtTopic");if(!el)return;const old=el.value;const ch=$("mtChapter").value;const sub=$("mtSubject").value;el.innerHTML='<option value="">সব টপিক</option>'+S.topics.filter(t=>(!ch||String(t.chapterId)===ch)&&(!sub||S.chapters.some(c=>String(c.id)===String(t.chapterId)&&String(c.subjectId)===sub))).map(t=>`<option value="${esc(t.id)}">${esc(t.name)}</option>`).join('');el.value=old;if(el.selectedIndex<0)el.value='';}
+function updateMockTopics(){const el=$("mtTopic");if(!el)return;const old=el.value;const ch=$("mtChapter").value;const sub=$("mtSubject").value;el.innerHTML='<option value="">সব টপিক</option>'+S.topics.filter(t=>(!ch||String(t.chapterId)===ch)&&(!sub||S.chapters.some(c=>String(c.id)===String(t.chapterId)&&String(c.subjectId)===sub))).map(t=>`<option value="${esc(t.id)}">${esc(t.name)} (${S.questions.filter(q=>q.active!==false && String(q.topicId)===String(t.id)).length})</option>`).join('');el.value=old;if(el.selectedIndex<0)el.value='';}
 $("mtChapter")?.addEventListener("change",updateMockTopics);$("mtSubject")?.addEventListener("change",updateMockTopics);
 function formatClock(sec) {
   const m = Math.floor(sec / 60), s = sec % 60;
@@ -1682,6 +1682,7 @@ window.openViewQ = id => {
     ${q.subQuestions?.length ? `<ul style="margin-top:10px">${q.subQuestions.map(s => `<li><b>(${esc(s.label)})</b> ${esc(s.text)}</li>`).join("")}</ul>` : ""}
     ${q.explanation ? `<div class="iconic-explain-box"><div class="iconic-explain-icon">💡</div><div class="iconic-explain-content"><b>ব্যাখ্যা</b><div>${esc(q.explanation)}</div></div></div>` : ""}
   `;
+  if(S.isAdmin){const actions=document.createElement('div');actions.className='rowgap';for(const [label,fn] of [['এডিট করুন',()=>{ $('viewQModal').classList.add('hidden');editQ(id);}],['ডিলিট করুন',async()=>{try{await delQ(id);$('viewQModal').classList.add('hidden');}catch(e){msg(e.message);}}]]){const b=document.createElement('button');b.textContent=label;b.onclick=fn;actions.append(b);} $('viewQBody').append(actions);}
   $("viewQModal").classList.remove("hidden");
   renderMath($("viewQBody"));
 };
@@ -2212,6 +2213,7 @@ function buildQuestionBlockHtml(q, idx, serialStyle, optLayoutMode) {
       <span class="qtitle"><span class="q-serial-num">${qNumLabel}.</span> <span contenteditable="true" onblur="syncEditedQText(${idx}, this)">${formattedText}</span></span> <small class="${markClass}" data-mark-kind="${markKind}">[${formatSerialNum(q.marks || 1, serialStyle)}]</small>
       ${q.imageUrl ? `<img src="${esc(q.imageUrl)}" style="width:${q.imageWidth || "100%"};margin:6px auto;display:block">` : ""}
       ${q.options?.length ? `<div class="${optsClass}">${q.options.map((o, j) => `<div class="mcq-opt-cell ${o.correct ? "is-correct-opt" : ""}"><b>${getOptLabel(j, serialStyle)}</b> <span contenteditable="true" onblur="syncEditedOptText(${idx}, ${j}, this)">${esc(o.text)}</span></div>`).join("")}</div>` : ""}
+      ${S.showAnswerSheet && q.explanation ? `<div class="paper-explanation"><b>ব্যাখ্যা:</b> ${esc(q.explanation)}</div>` : ""}
       ${q.subQuestions?.length ? `<div class="subqs">${q.subQuestions.map((s, sj) => `<div><b>(${esc(s.label)})</b> <span contenteditable="true" onblur="syncEditedSubQText(${idx}, ${sj}, this)">${esc(s.text)}</span> <span class="cq-mark-tag" data-mark-kind="cq">[${formatSerialNum(s.marks, serialStyle)}]</span></div>`).join("")}</div>` : ""}
     </div>
   `;
@@ -2355,7 +2357,7 @@ function applyPaperDisplayState() {
   }
 
   const optLettersBn = ["ক", "খ", "গ", "ঘ"];
-  const colsPerRow = 5;
+  const colsPerRow = 10;
   let tableRowsHtml = "";
 
   for (let i = 0; i < mcqs.length; i += colsPerRow) {
@@ -2365,9 +2367,9 @@ function applyPaperDisplayState() {
       if (qIndex < mcqs.length) {
         const q = mcqs[qIndex];
         const qNo = formatSerialNum(qIndex + 1, serialStyle);
-        const ansIdx = Math.max(0, q.options.findIndex(o => Boolean(o.correct)));
-        const ansBadge = serialStyle === "bn"
-          ? (optLettersBn[ansIdx] || "ক")
+        const ansIdx = q.options.findIndex(o => Boolean(o.correct));
+        const ansBadge = ansIdx < 0 ? "—" : serialStyle === "bn"
+          ? (optLettersBn[ansIdx] || "—")
           : (serialStyle === "en_lower" ? String.fromCharCode(97 + ansIdx) : String.fromCharCode(65 + ansIdx));
         rowCells += `<td><strong>${qNo}।</strong> ${ansBadge}</td>`;
       } else {
@@ -2382,12 +2384,12 @@ function applyPaperDisplayState() {
 }
 
 window.syncPaperDisplayOptions = () => {
-  applyPaperDisplayState();
+  renderPaper();
 };
 
 window.toggleHorizontalAnswerSheet = () => {
   S.showAnswerSheet = !S.showAnswerSheet;
-  applyPaperDisplayState();
+  renderPaper();
 };
 
 window.formatSelectionText = cmd => {
@@ -2835,12 +2837,9 @@ window.rejectPendingItem = idx => {
 
 /* ADMIN DUPLICATE AUTO-SEARCH & CLEANER */
 function normalizeDupKey(q) {
-  const cleanText = String(q.text || "")
-    .toLowerCase()
-    .replace(/\s+/g, " ")
-    .replace(/[^\p{L}\p{N}\s]/gu, "")
-    .trim();
-  return `${q.type || "MCQ"}::${cleanText}`;
+  const norm = v => String(v ?? '').normalize('NFC').trim().replace(/\s+/g,' ');
+  if (!norm(q.text)) return '';
+  return JSON.stringify([q.type,q.classId,q.subjectId,q.chapterId,q.topicId,norm(q.text),q.imageUrl||'',(q.options||[]).map(o=>[norm(o.text),!!o.correct]).sort((a,b)=>JSON.stringify(a).localeCompare(JSON.stringify(b))),(q.subQuestions||[]).map(x=>[norm(x.text),x.marks])]);
 }
 
 if ($("scanDuplicatesBtn")) {
@@ -2887,11 +2886,13 @@ if ($("scanDuplicatesBtn")) {
       <div class="recent-item">
         <div>
           <b>গ্রুপ #${formatSerialNum(gIdx + 1, "bn")} (${formatSerialNum(grp.length, "bn")}টি কপি — ১টি রাখা হবে, ${formatSerialNum(grp.length - 1, "bn")}টি বাদ যাবে)</b>
-          <small>${esc(grp[0].text).slice(0, 140)}</small>
+          <small>${esc(grp[0].text)}</small>${grp.map(q=>`<div class="dup-copy"><div>${(q.options||[]).map((o,i)=>`${getOptLabel(i,"bn")} ${esc(o.text)}${o.correct?" ✓":""}`).join(" · ")}</div><small>${esc(chapName(q.chapterId))} / ${esc(S.topics.find(t=>String(t.id)===String(q.topicId))?.name||"")} · ${esc(q.board||"")} ${esc(q.year||"")}</small><button type="button" data-dup-id="${esc(q.id)}">প্রশ্ন দেখুন</button></div>`).join("")}
         </div>
         <span class="badge">${esc(grp[0].type || "MCQ")}</span>
       </div>
     `).join("");
+    listBox.querySelectorAll("[data-dup-id]").forEach(b=>b.onclick=()=>openViewQ(b.dataset.dupId));
+    renderMath(listBox);
   };
 }
 
@@ -3274,7 +3275,7 @@ function groupedQuestions(rows) {
 }
 const pasteBox=document.createElement('div'); pasteBox.className='card'; pasteBox.innerHTML='<h3>Google Sheets / Excel থেকে কপি-পেস্ট</h3><p>MCQ: Class, Subject, Chapter, Topic, Question, Option A, Option B, Option C, Option D, Right Answer, Board, Year (প্রথম লাইনে header)</p><textarea id="pasteRows" rows="5" style="width:100%" placeholder="Tab-separated rows"></textarea><button id="pasteImport" type="button">Import MCQ</button>'; $('view-settings').appendChild(pasteBox); $('pasteImport').onclick=async()=>{if(!S.isAdmin)return msg('আগে লগইন করুন');try{const lines=$('pasteRows').value.trim().split(/\r?\n/);const headers=lines.shift().split('\t').map(x=>x.trim());if(!headers.includes('Question')||!headers.includes('Subject'))throw Error('Question ও Subject header প্রয়োজন');const rows=lines.filter(Boolean).map(line=>{const cells=line.split('\t');if(cells.length!==headers.length)throw Error('কলাম সংখ্যা মিলছে না');return Object.fromEntries(headers.map((h,i)=>[h,cells[i]]));});const r=await api('bulkImport',{rows,meta:{defaultType:'MCQ',fileName:'Paste TSV'}});msg(`Imported ${r.imported}; duplicate ${r.duplicates}; failed ${r.failed}`);await refresh();}catch(e){msg(e.message);}};
 
-function fillTopics(id,chapter,chapters){const el=$(id);if(!el)return;const old=el.value;el.innerHTML='<option value="">সব টপিক</option>'+S.topics.filter(t=>chapter?t.chapterId===chapter:chapters.some(c=>c.id===t.chapterId)).map(t=>`<option value="${esc(t.id)}">${esc(t.name)}</option>`).join('');el.value=old;if(el.selectedIndex<0)el.value='';}
+function fillTopics(id,chapter,chapters){const el=$(id);if(!el)return;const old=el.value;el.innerHTML='<option value="">সব টপিক</option>'+S.topics.filter(t=>chapter?t.chapterId===chapter:chapters.some(c=>c.id===t.chapterId)).map(t=>`<option value="${esc(t.id)}">${esc(t.name)} (${S.questions.filter(q=>q.active!==false && String(q.topicId)===String(t.id)).length})</option>`).join('');el.value=old;if(el.selectedIndex<0)el.value='';}
 function normalizeBoardRecord(q){const aliases={db:'Dhaka',dhaka:'Dhaka',ctgb:'Chattogram',ctg:'Chattogram',chattogram:'Chattogram',chittagong:'Chattogram',rb:'Rajshahi',cb:'Cumilla',jb:'Jashore',sb:'Sylhet',bb:'Barishal',dinb:'Dinajpur',mb:'Mymensingh',mat:'Medical Admission',dat:'Dental Admission'};const years=[];const boards=[];for(const part of String(q.board||'').split(/[,;|]+/)){const m=part.match(/(?:[:’'‘]|\s)\s*(\d{2}|\d{4})\s*$/);if(m)years.push(m[1].length===2?'20'+m[1]:m[1]);const name=(m?part.slice(0,m.index):part).trim();const key=name.toLowerCase().replace(/[^a-z]/g,'');if(name)boards.push(aliases[key]||name);}q.board=[...new Set(boards)].join(', ');if(years.length)q.year=[...new Set(years)].join(', ');if(boards.some(b=>/admission/i.test(b)))q.sourceType='Admission Questions';}
 function boardMatch(q,b){return String(q.board||'').split(/[,;|]+/).some(v=>normKey(v)===normKey(b));}
 $('fChapter').addEventListener('change',()=>{renderFilters();renderBank();});
@@ -3286,7 +3287,7 @@ $('pTopic')?.addEventListener('change',()=>{$('pickFromSetup')?.click();});
 (()=>{
 const qsetup=$('pop-qsetup'), settings=$('pop-settings');
 const section=(title)=>{const e=document.createElement('section');e.className='setup-step';const h=document.createElement('h3');h.textContent=title;e.append(h);return e;};
-const grid=qsetup.querySelector('.formgrid4');const counts=section('২. প্রশ্ন সংখ্যা ও মানবণ্টন');const cg=document.createElement('div');cg.className='formgrid4';counts.append(cg);for(const id of ['pMcqTarget','pCqTarget','polyMcqCount','polyMcqPct','knowledgePct','comprehensionPct'])cg.append($(id).closest('.formgroup'));grid.after(counts);
+const grid=qsetup.querySelector('.formgrid4');const counts=section('২. প্রশ্ন সংখ্যা ও মানবণ্টন');const cg=document.createElement('div');cg.className='formgrid4';counts.append(cg);for(const id of ['pMcqTarget','pCqTarget','polyMcqCount','polyMcqPct','knowledgePct','comprehensionPct','applicationPct'])cg.append($(id).closest('.formgroup'));grid.after(counts);
 const rules=section('৩. অধ্যায়ভিত্তিক বণ্টন ও উৎস');const ruleBox=$('chapterRules');rules.append($('pSource').closest('.formgroup'),$('pBoard').closest('.formgroup'),$('addChapterRule').parentElement,ruleBox);counts.after(rules);
 const sets=section('৪. MCQ সেট ও উত্তরমালা');sets.append($('mcqSetCount'),$('printSets'));rules.after(sets);
 const sizes={A4:['210mm','297mm'],Legal:['8.5in','14in'],Letter:['8.5in','11in'],A3:['297mm','420mm'],A5:['148mm','210mm'],B5:['176mm','250mm']};
@@ -3294,7 +3295,7 @@ const font=$('paperFont');for(const name of ['SolaimanLipi','Siyam Rupali','Born
 const wrapper=$('printPagesWrapper');const extra=document.createElement('div');extra.id='setPreviewPages';wrapper.append(extra);let generated=[];let signature='';
 const sig=()=>JSON.stringify([S.paperQuestions,$('mcqSetCount').value]);
 function buildSets(){if(!S.paperQuestions.some(q=>q.type==='MCQ'))return msg('আগে MCQ নির্বাচন করুন।');try{generated=makeMcqSets(S.paperQuestions,Number($('mcqSetCount').value));signature=sig();draw();extra.scrollIntoView({behavior:'smooth'});}catch(e){msg(e.message);}}
-function draw(){extra.innerHTML='';const base=$('paperPreview');if(signature!==sig()){generated=[];if(Number($('mcqSetCount').value)>1&&S.paperQuestions.some(q=>q.type==='MCQ')){try{generated=makeMcqSets(S.paperQuestions,Number($('mcqSetCount').value));signature=sig();}catch(e){base.classList.remove('set-base-hidden');return;}}}if(!generated.length){base.classList.remove('set-base-hidden');return;}base.classList.add('set-base-hidden');const serial=$('optSerialStyle').value;const layout=$('optLayoutMode').value;const header=base.querySelector('.paperhead');const body=base.querySelector('.paperbody');const page=(title,html)=>{const el=document.createElement('div');el.className=base.className.replace('set-base-hidden','')+' set-page';el.style.cssText=base.style.cssText;el.innerHTML=(header?.outerHTML||'')+`<h3 class="set-title">${title}</h3>`+html;el.querySelectorAll('[id]').forEach(n=>n.removeAttribute('id'));el.querySelectorAll('.qtools').forEach(n=>n.remove());el.querySelectorAll('[contenteditable]').forEach(n=>{n.removeAttribute('contenteditable');n.removeAttribute('onblur');});extra.append(el);};const block=qs=>`<div class="paperbody" style="${esc(body?.style.cssText||'')}">${qs.map((q,i)=>buildQuestionBlockHtml(q,i,serial,layout)).join('')}</div>`;generated.forEach(s=>page('MCQ Set '+s.label,block(s.questions)));const cq=S.paperQuestions.filter(q=>q.type!=='MCQ');if(cq.length)page('CQ — Common',block(cq));generated.forEach(s=>page('Answer Key — Set '+s.label,`<table class="set-key">${Array.from({length:Math.ceil(s.questions.length/10)},(_,r)=>'<tr>'+s.questions.slice(r*10,r*10+10).map((q,i)=>`<td>${formatSerialNum(r*10+i+1,serial)}. ${getOptLabel(q.options.findIndex(o=>o.correct),serial)}</td>`).join('')+'</tr>').join('')}</table>`));renderMath(extra);}
+function draw(){extra.innerHTML='';const base=$('paperPreview');if(signature!==sig()){generated=[];if(Number($('mcqSetCount').value)>1&&S.paperQuestions.some(q=>q.type==='MCQ')){try{generated=makeMcqSets(S.paperQuestions,Number($('mcqSetCount').value));signature=sig();}catch(e){base.classList.remove('set-base-hidden');return;}}}if(!generated.length){base.classList.remove('set-base-hidden');return;}base.classList.add('set-base-hidden');const serial=$('optSerialStyle').value;const layout=$('optLayoutMode').value;const header=base.querySelector('.paperhead');const body=base.querySelector('.paperbody');const page=(title,html,setLabel)=>{const el=document.createElement('div');el.className=base.className.replace('set-base-hidden','')+' set-page';el.style.cssText=base.style.cssText;el.innerHTML=(header?.outerHTML||'')+`<h3 class="set-title">${title}</h3>`+html;el.querySelectorAll('[id]').forEach(n=>n.removeAttribute('id'));el.querySelectorAll('.qtools').forEach(n=>n.remove());el.querySelectorAll('[contenteditable]').forEach(n=>{n.removeAttribute('contenteditable');n.removeAttribute('onblur');});if(setLabel){const tag=document.createElement("div");tag.className="paper-set-number";tag.textContent="Set: "+setLabel;el.querySelector(".paperhead")?.prepend(tag);}extra.append(el);};const block=qs=>`<div class="paperbody" style="${esc(body?.style.cssText||'')}">${qs.map((q,i)=>buildQuestionBlockHtml(q,i,serial,layout)).join('')}</div>`;generated.forEach(s=>page('MCQ Set '+s.label,block(s.questions),s.label));const cq=S.paperQuestions.filter(q=>q.type!=='MCQ');if(cq.length)page('CQ — Common',block(cq));if(S.showAnswerSheet)page('Answer Keys',generated.map(s=>`<section class="key-group"><h4>Set ${s.label}</h4><table class="set-key">${Array.from({length:Math.ceil(s.questions.length/10)},(_,r)=>'<tr>'+Array.from({length:10},(_,i)=>{const q=s.questions[r*10+i];return q?`<td>${formatSerialNum(r*10+i+1,serial)}. ${getOptLabel(q.options.findIndex(o=>o.correct),serial)}</td>`:'<td></td>';}).join('')+'</tr>').join('')}</table></section>`).join(''));$('horizontalAnswerSheet').classList.add('hidden');renderMath(extra);}
 $('printSets').onclick=buildSets;const original=renderPaper;renderPaper=function(){original();draw();const dim=sizes[$('paperSize').value]||sizes.A4;const landscape=$('paperOrientation').value==='landscape';document.documentElement.style.setProperty('--qbp-width',dim[landscape?1:0]);document.documentElement.style.setProperty('--qbp-height',dim[landscape?0:1]);};
 $('mcqSetCount').onchange=()=>{generated=[];signature='';renderPaper();};
 const print=()=>{if(!S.paperQuestions.length)return msg('আগে প্রশ্নপত্র তৈরি করুন।');if(Number($('mcqSetCount').value)>1&&S.paperQuestions.some(q=>q.type==='MCQ')&&!generated.length)buildSets();const d=sizes[$('paperSize').value]||sizes.A4;const style=document.createElement('style');style.textContent=`@page{size:${$('paperOrientation').value==='landscape'?d.slice().reverse().join(' '):d.join(' ')};margin:12mm}`;document.head.append(style);window.print();style.remove();};$('printPaper').onclick=print;$('downloadPdfBtn').onclick=print;
@@ -3303,3 +3304,6 @@ $('downloadDocxBtn').onclick=()=>{if(!S.paperQuestions.length)return msg('আগ
 })();
 
 if($("removeAllDuplicatesBtn")) { $("removeAllDuplicatesBtn").onclick=()=>msg("বোর্ড ও সালের তথ্য রক্ষার জন্য স্বয়ংক্রিয় ডিলিট বন্ধ। প্রশ্ন ব্যাংকে একই প্রশ্ন গ্রুপ করে দেখানো হয়।"); }
+
+// v5.1 preview appearance controls
+(()=>{const bar=document.querySelector('.paper-format-bar');if(!bar)return;const label=document.createElement('label');label.textContent='প্রশ্নের রং ';const color=document.createElement('input');color.type='color';color.value='#111111';label.append(color);bar.append(label);color.oninput=()=>document.documentElement.style.setProperty('--question-ink',color.value);})();
