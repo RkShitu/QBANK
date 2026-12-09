@@ -1,3 +1,56 @@
+// IndexedDB holds public question data only. Session and admin state never enter it.
+const bankCache = (() => {
+  const keys = ['classes','subjects','chapters','topics','questions','boards','sources'];
+  let snapshot, endpoint, ticket = 0;
+  const db = new Promise(resolve => {
+    try {
+      const req = indexedDB.open('qbp-public-bank-v1',1);
+      req.onupgradeneeded = () => req.result.createObjectStore('banks');
+      req.onsuccess = () => resolve(req.result);
+      req.onerror = req.onblocked = () => resolve(null);
+    } catch { resolve(null); }
+  });
+  async function load(url) {
+    const database = await db;
+    if (!database) return;
+    return new Promise(resolve => {
+      const req = database.transaction('banks').objectStore('banks').get(url);
+      req.onerror = () => resolve();
+      req.onsuccess = () => {
+        if (req.result) { endpoint=url; snapshot=req.result; }
+        resolve(req.result && structuredClone(req.result.data));
+      };
+    });
+  }
+  async function refresh(url, fetchData) {
+    const sequence = ++ticket;
+    const old = endpoint === url ? snapshot : null;
+    const response = await fetchData({protocol:1, blocks:old?.blocks || []});
+    if (sequence !== ticket) throw Error('Superseded sync');
+    const delta = response.delta;
+    if (delta) {
+      const questions = [];
+      delta.blocks.forEach((hash,i) => {
+        const rows = delta.changes[i] || (old?.blocks[i] === hash && old.data.questions.slice(i*256,(i+1)*256));
+        if (!Array.isArray(rows)) throw Error('Invalid question block');
+        questions.push(...rows);
+      });
+      response.data.questions = questions;
+    }
+    if (!Array.isArray(response.data?.questions)) throw Error('Invalid question database');
+    const data = Object.fromEntries(keys.filter(k=>Array.isArray(response.data[k])).map(k=>[k,response.data[k]]));
+    endpoint=url;
+    snapshot={data:structuredClone(data),blocks:delta?.blocks || []};
+    const database=await db;
+    if (database && sequence===ticket) {
+      try { database.transaction('banks','readwrite').objectStore('banks').put(snapshot,url); } catch {}
+    }
+    return response;
+  }
+  return {load,refresh};
+})();
+
+;
 /* Native OOXML exporter. No external ZIP or Word service required. */
 const QbpDocx=(()=>{
 const enc=new TextEncoder(), xml=s=>String(s??'').replace(/[\x00-\x08\x0b\x0c\x0e-\x1f]/g,'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&apos;'}[c]));
@@ -497,7 +550,7 @@ async function refresh() {
   }
   try {
     conn(false, "ডেটাবেস সিঙ্ক হচ্ছে…");
-    const r = await api("bootstrap", {}, { showLoader: false });
+    const r = await bankCache.refresh(S.api, (params) => api("bootstrap", params, {showLoader:false, forcePost: Boolean(params.blocks?.length)}));
     if (r.data && typeof r.data === "object") {
       Object.assign(S, r.data);
     }
@@ -509,7 +562,7 @@ async function refresh() {
     if ($("connectMsg")) $("connectMsg").textContent = `সফলভাবে সংযুক্ত (v${r.version || "4.2"})। মোট ${S.questions.length}টি প্রশ্ন লোড হয়েছে।`;
     return true;
   } catch (e) {
-    conn(false, "সংযোগ ব্যর্থ");
+    conn(false, S.questions.length ? "Offline · cached questions" : "সংযোগ ব্যর্থ");
     if ($("connectMsg")) $("connectMsg").textContent = e.message;
     hydrateQuestionsAndAcademicAuto();
     renderAll();
@@ -538,6 +591,7 @@ function nav(v) {
   };
   if ($("crumb")) $("crumb").textContent = titles[v] || v;
   if ($("sidebar")) $("sidebar").classList.remove("open");
+  if (v === "bank") {renderFilters();renderBank();}
   if (v === "paper") {
     renderPaperSelectors();
     renderManualFilters();
@@ -560,11 +614,8 @@ function renderAll() {
   renderStats();
   renderDrilldown();
   renderRecent();
-  renderFilters();
-  renderBank();
-  renderManualFilters();
-  renderManualCards();
-  renderPaperSelectors();
+  if ($("view-bank").classList.contains("active")) {renderFilters();renderBank();}
+  if ($("view-paper").classList.contains("active")) {renderManualFilters();renderManualCards();renderPaperSelectors();}
   renderMockSelectors();
   renderLeaderboard();
   renderPendingQueue();
@@ -958,11 +1009,23 @@ const TEMPLATES = {
   ]
 };
 
+let spreadsheetLoad;
+function loadSpreadsheetLibrary(){
+  if(window.XLSX)return Promise.resolve(true);
+  if(!spreadsheetLoad)spreadsheetLoad=new Promise(resolve=>{
+    const script=document.createElement("script");
+    script.src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js";
+    script.onload=()=>resolve(Boolean(window.XLSX));
+    script.onerror=()=>{script.remove();spreadsheetLoad=null;resolve(false);};
+    document.head.append(script);
+  });
+  return spreadsheetLoad;
+}
 document.querySelectorAll("[data-dl-tpl]").forEach(btn => {
-  btn.onclick = () => {
+  btn.onclick = async () => {
     if (!S.isAdmin) return msg("শুধুমাত্র অ্যাডমিন এই সুবিধা ব্যবহার করতে পারেন।");
     const t = btn.dataset.dlTpl;
-    if (!window.XLSX) return msg("SheetJS লোড হয়নি। ইন্টারনেট সংযোগ পরীক্ষা করুন।");
+    if (!await loadSpreadsheetLibrary()) return msg("SheetJS লোড হয়নি। ইন্টারনেট সংযোগ পরীক্ষা করুন।");
     const ws = XLSX.utils.json_to_sheet(TEMPLATES[t]);
     const wb = XLSX.utils.book_new();
     XLSX.utils.book_append_sheet(wb, ws, "Questions");
@@ -985,6 +1048,7 @@ if ($("typedExcelInput")) {
     const file = e.target.files[0];
     if (!file) return;
     try {
+      if (!await loadSpreadsheetLibrary()) throw Error("Spreadsheet library could not be loaded.");
       const wb = XLSX.read(await file.arrayBuffer(), { type: "array" });
       const raw = XLSX.utils.sheet_to_json(wb.Sheets[wb.SheetNames[0]], { defval: "" });
       if (!raw.length) throw new Error("Excel ফাইলটি খালি।");
@@ -1617,9 +1681,26 @@ function renderActionButtonsHtml(x) {
   `;
 }
 
+function questionPage(rows,id,redraw) {
+  const pager=$(id);
+  if(!pager)return rows;
+  const count=Math.ceil(rows.length/50);
+  const page=Math.max(0,Math.min(Number(pager.dataset.page)||0,count-1));
+  pager.dataset.page=page;
+  pager.hidden=count<2;
+  pager.replaceChildren();
+  for(const [label,step] of [["Previous",-1],[(page+1)+" / "+count,0],["Next",1]]){
+    if(!step){const info=document.createElement("span");info.textContent=label;pager.append(info);continue;}
+    const button=document.createElement("button");button.type="button";button.textContent=label;
+    button.disabled=page+step<0||page+step>=count;
+    button.onclick=()=>{pager.dataset.page=page+step;redraw();};pager.append(button);
+  }
+  return rows.slice(page*50,page*50+50);
+}
 function renderBank() {
   if (!$("questionRows") || !$("cardViewWrap")) return;
-  const rows = filteredQuestions();
+  const allRows = filteredQuestions();
+  const rows = questionPage(allRows,"bankPager",renderBank);
   if ($("questionCount")) $("questionCount").textContent = `${rows.length} টি প্রশ্ন পাওয়া গেছে`;
   if ($("bankEmpty")) $("bankEmpty").classList.toggle("hidden", rows.length > 0);
   updateBulkBar();
@@ -1721,7 +1802,7 @@ window.addSingleToPaper = id => {
   S.manualSelectedIds.add(String(id));
   if (!S.paperQuestions.some(x => String(x.id) === String(id))) {
     S.paperQuestions.push({ ...JSON.parse(JSON.stringify(q)), section: q.type });
-    updatePaperTopBadges();
+    renderPaper();
     msg("প্রশ্নটি প্রশ্নপত্রে যুক্ত হয়েছে।");
   } else {
     msg("এই প্রশ্নটি ইতোমধ্যে প্রশ্নপত্রে আছে।");
@@ -1764,9 +1845,9 @@ if ($("addSelectedToPaperBtn")) {
 }
 
 if ($("exportBtn")) {
-  $("exportBtn").onclick = () => {
+  $("exportBtn").onclick = async () => {
     if (!S.isAdmin) return msg("এক্সেল এক্সপোর্ট শুধুমাত্র অ্যাডমিনের জন্য সংরক্ষিত।");
-    if (!window.XLSX) return msg("Excel লাইব্রেরি লোড হয়নি।");
+    if (!await loadSpreadsheetLibrary()) return msg("Excel লাইব্রেরি লোড হয়নি।");
     const data = filteredQuestions().map(x => ({
       Class: clsName(x.classId), Subject: subjName(x.subjectId), Chapter: chapName(x.chapterId),
       Type: x.type, Question: x.text, Marks: x.marks, Difficulty: x.difficulty, Source: x.sourceType, Board: x.board, Year: x.year
@@ -1870,7 +1951,7 @@ function renderManualCards() {
   if ($("manualEmpty")) $("manualEmpty").classList.toggle("hidden", list.length > 0);
   updatePaperTopBadges();
 
-  grid.innerHTML = list.map((q, i) => {
+  grid.innerHTML = questionPage(list,"manualPager",renderManualCards).map((q, i) => {
     const picked = S.manualSelectedIds.has(String(q.id));
     return `<div class="q-card ${picked ? "picked-card" : ""}" onclick="toggleManualPick('${q.id}')">
       <div class="qc-top">
@@ -2162,15 +2243,19 @@ if ($("generate")) {
     );
 
     const warnings = [];
-    const usedIds = new Set();
+    const locked=S.paperQuestions.filter(q=>q.studioLocked);
+    if(locked.some(q=>!pool.some(candidate=>String(candidate.id)===String(q.id))))return msg("A locked question is outside the current filters.");
+    const reserved=(type,chapter)=>locked.filter(q=>q.type===type&&(!chapter||q.chapterId===chapter)).length;
+    if(reserved("MCQ")>mcqTarget||reserved("CQ")>cqTarget||locked.some(q=>!["MCQ","CQ"].includes(q.type)))return msg("Increase the targets or unlock questions first.");
+    const usedIds = new Set(locked.map(q=>String(q.id)));
     let pickedMcq=[], pickedCq=[];
     try {
       if(rules.length){
         if(new Set(rules.map(r=>r.id)).size!==rules.length) throw Error("একই অধ্যায় একবার নির্বাচন করুন।");
         const mq=allocateChapterCounts(rules,mcqTarget,"mcq"), cq=allocateChapterCounts(rules,cqTarget,"cq");
         const pq=allocateChapterCounts(rules,Math.min(mcqTarget,polyNeeded),"poly",mq);
-        rules.forEach((r,i)=>{const local=pool.filter(q=>q.chapterId===r.id);pickedMcq.push(...pickMcqWithPriority(local,mq[i],[],0,cogShares,pq[i],usedIds,warnings));pickedCq.push(...pickCqWithPriority(local,cq[i],[],0,cogShares,usedIds,warnings));});
-      }else{pickedMcq=pickMcqWithPriority(pool,mcqTarget,[],0,cogShares,polyNeeded,usedIds,warnings);pickedCq=pickCqWithPriority(pool,cqTarget,[],0,cogShares,usedIds,warnings);}
+        rules.forEach((r,i)=>{const local=pool.filter(q=>q.chapterId===r.id);if(mq[i]<reserved("MCQ",r.id)||cq[i]<reserved("CQ",r.id))throw Error("Chapter allocation is smaller than its locked selection.");pickedMcq.push(...pickMcqWithPriority(local,mq[i]-reserved("MCQ",r.id),[],0,cogShares,pq[i],usedIds,warnings));pickedCq.push(...pickCqWithPriority(local,cq[i]-reserved("CQ",r.id),[],0,cogShares,usedIds,warnings));});
+      }else{pickedMcq=pickMcqWithPriority(pool,mcqTarget-reserved("MCQ"),[],0,cogShares,polyNeeded,usedIds,warnings);pickedCq=pickCqWithPriority(pool,cqTarget-reserved("CQ"),[],0,cogShares,usedIds,warnings);}
     }catch(e){return msg(e.message);}
 
 
@@ -2180,7 +2265,7 @@ if ($("generate")) {
     }
 
     S.manualBreaks.clear();
-    S.paperQuestions = JSON.parse(JSON.stringify([...pickedMcq, ...pickedCq]));
+    S.paperQuestions = JSON.parse(JSON.stringify([...locked.filter(q=>q.type==="MCQ"),...pickedMcq,...locked.filter(q=>q.type==="CQ"),...pickedCq]));
     if (!S.paperQuestions.length) return msg("নির্বাচিত ফিল্টারে কোনো প্রশ্ন পাওয়া যায়নি।");
     switchPaperSubTab("auto");
     renderPaper();
@@ -2197,7 +2282,7 @@ function getColumnRuleCss() {
 
 function buildQuestionBlockHtml(q, idx, serialStyle, optLayoutMode) {
   const qNumLabel = formatSerialNum(idx + 1, serialStyle);
-  const formattedText = esc(q.text).replace(/\n/g, "<br>");
+  const formattedText = paperMarkup(q);
   const optsClass = optLayoutMode === "stacked" ? "opts stacked" : "opts";
   const isCq = (q.section === "CQ" || q.type === "CQ");
   const markClass = isCq ? "cq-mark-tag" : "mcq-mark-tag";
@@ -2206,6 +2291,7 @@ function buildQuestionBlockHtml(q, idx, serialStyle, optLayoutMode) {
   return `
     <div class="qblock" draggable="true" data-pidx="${idx}">
       <span class="qtools">
+        <button type="button" onclick="toggleQuestionLock(${idx})" aria-pressed="${!!q.studioLocked}">${q.studioLocked?"Unlock":"Lock"}</button>
         <button type="button" onclick="toggleManualBreak(${idx})" title="এই প্রশ্নের আগে নতুন পেজ শুরু করুন">📄+</button>
         <button type="button" onclick="translateSinglePaperQ(${idx})" title="রসায়ন পরিভাষাসহ অনুবাদ">🌐</button>
         <button type="button" onclick="replacePaperQ(${idx})" title="একই চ্যাপ্টারের প্রশ্ন থেকে বদলান">🔄</button>
@@ -2213,9 +2299,9 @@ function buildQuestionBlockHtml(q, idx, serialStyle, optLayoutMode) {
       </span>
       <span class="qtitle"><span class="q-serial-num">${qNumLabel}.</span> <span contenteditable="true" data-raw="${esc(q.text)}" onblur="syncEditedQText(${idx}, this)">${formattedText}</span></span> <small class="${markClass}" data-mark-kind="${markKind}">[${formatSerialNum(q.marks || 1, serialStyle)}]</small>
       ${q.imageUrl ? `<img src="${esc(q.imageUrl)}" style="width:${q.imageWidth || "100%"};margin:6px auto;display:block">` : ""}
-      ${q.options?.length ? `<div class="${optsClass}">${q.options.map((o, j) => `<div class="mcq-opt-cell ${o.correct ? "is-correct-opt" : ""}"><b>${getOptLabel(j, serialStyle)}</b> <span contenteditable="true" data-raw="${esc(o.text)}" onblur="syncEditedOptText(${idx}, ${j}, this)">${esc(o.text)}</span></div>`).join("")}</div>` : ""}
+      ${q.options?.length ? `<div class="${optsClass}">${q.options.map((o, j) => `<div class="mcq-opt-cell ${o.correct ? "is-correct-opt" : ""}"><b>${getOptLabel(j, serialStyle)}</b> <span contenteditable="true" data-raw="${esc(o.text)}" onblur="syncEditedOptText(${idx}, ${j}, this)">${paperMarkup(o)}</span></div>`).join("")}</div>` : ""}
       ${S.showAnswerSheet && q.explanation ? `<div class="paper-explanation"><b>ব্যাখ্যা:</b> ${esc(q.explanation)}</div>` : ""}
-      ${q.subQuestions?.length ? `<div class="subqs">${q.subQuestions.map((s, sj) => `<div><b>(${esc(s.label)})</b> <span contenteditable="true" data-raw="${esc(s.text)}" onblur="syncEditedSubQText(${idx}, ${sj}, this)">${esc(s.text)}</span> <span class="cq-mark-tag" data-mark-kind="cq">[${formatSerialNum(s.marks, serialStyle)}]</span></div>`).join("")}</div>` : ""}
+      ${q.subQuestions?.length ? `<div class="subqs">${q.subQuestions.map((s, sj) => `<div><b>(${esc(s.label)})</b> <span contenteditable="true" data-raw="${esc(s.text)}" onblur="syncEditedSubQText(${idx}, ${sj}, this)">${paperMarkup(s)}</span> <span class="cq-mark-tag" data-mark-kind="cq">[${formatSerialNum(s.marks, serialStyle)}]</span></div>`).join("")}</div>` : ""}
     </div>
   `;
 }
@@ -2424,10 +2510,39 @@ if ($("insertPageBreakBtn")) {
   };
 }
 
-window.syncEditedQText = (idx, el) => { if (S.paperQuestions[idx]) S.paperQuestions[idx].text = el.innerText.trim(); };
-window.syncEditedOptText = (qIdx, optIdx, el) => { if (S.paperQuestions[qIdx]?.options?.[optIdx]) S.paperQuestions[qIdx].options[optIdx].text = el.innerText.trim(); };
-window.syncEditedSubQText = (qIdx, subIdx, el) => { if (S.paperQuestions[qIdx]?.subQuestions?.[subIdx]) S.paperQuestions[qIdx].subQuestions[subIdx].text = el.innerText.trim(); };
-
+function cleanPaperMarkup(el) {
+  const formats=new Set(["B","STRONG","I","EM","U","S","STRIKE","SUP","SUB","BR","DIV","P","UL","OL","LI","TABLE","TBODY","TR","TD","TH","SPAN","FONT"]);
+  function copy(node){
+    if(node.nodeType===3)return esc(node.textContent);
+    if(node.nodeType!==1)return "";
+    if(node.tagName==="IMG"){const url=node.getAttribute("src")||"";return /^https:\/\//i.test(url)?'<img src="'+esc(url)+'" alt="">':"";}
+    const children=Array.from(node.childNodes,copy).join("");
+    if(!formats.has(node.tagName))return children;
+    if(node.tagName==="BR")return "<br>";
+    const tag=node.tagName==="FONT"?"span":node.tagName.toLowerCase();
+    const styles=[];
+    for(const key of ["color","background-color","font-weight","font-style","text-decoration"]){
+      const val=node.style.getPropertyValue(key)||(key==="color"?node.getAttribute("color"):"");
+      if(val&&/^[\w#, ().%-]+$/.test(val))styles.push(key+":"+val);
+    }
+    return "<"+tag+(styles.length?' style="'+styles.join(";")+'"':"")+">"+children+"</"+tag+">";
+  }
+  return Array.from(el.childNodes,copy).join("");
+}
+function paperMarkup(record){
+  if(!record.studioMarkup||record.studioText!==record.text)return esc(record.text).replace(/\n/g,"<br>");
+  const template=document.createElement("template");template.innerHTML=record.studioMarkup;
+  return cleanPaperMarkup(template.content);
+}
+function commitField(record,el){
+  if(!record)return;
+  record.text=el.innerText.trim();
+  if(el.children.length&&!el.querySelector(".katex")){record.studioMarkup=cleanPaperMarkup(el);record.studioText=record.text;}
+  else {delete record.studioMarkup;delete record.studioText;}
+}
+window.syncEditedQText=(i,el)=>commitField(S.paperQuestions[i],el);
+window.syncEditedOptText=(i,j,el)=>commitField(S.paperQuestions[i]?.options?.[j],el);
+window.syncEditedSubQText=(i,j,el)=>commitField(S.paperQuestions[i]?.subQuestions?.[j],el);
 function enablePaperDragDrop() {
   let dragIdx = null;
   document.querySelectorAll(".qblock[draggable]").forEach(el => {
@@ -2443,12 +2558,14 @@ function enablePaperDragDrop() {
   });
 }
 
+window.toggleQuestionLock = idx => {const q=S.paperQuestions[idx]; if(q){q.studioLocked=!q.studioLocked;renderPaper();}};
 window.removePaperQ = idx => { S.paperQuestions.splice(idx, 1); renderPaper(); };
 
 /* SAME-CHAPTER QUESTION PICKER MODAL FOR REPLACE */
 window.replacePaperQ = idx => {
   const cur = S.paperQuestions[idx];
   if (!cur) return;
+  if(cur.studioLocked)return msg("Unlock this question before replacing it.");
   S.replacingIndex = idx;
   const usedIds = new Set(S.paperQuestions.map(x => String(x.id)));
 
@@ -3090,8 +3207,8 @@ if ($("backupJsonBtn")) {
 }
 
 if ($("backupAll")) {
-  $("backupAll").onclick = () => {
-    if (!window.XLSX) return msg("Excel লাইব্রেরি লোড হয়নি।");
+  $("backupAll").onclick = async () => {
+    if (!await loadSpreadsheetLibrary()) return msg("Excel লাইব্রেরি লোড হয়নি।");
     const ws = XLSX.utils.json_to_sheet(S.questions), wb = XLSX.utils.book_new();
     XLSX.utils.book_append_sheet(wb, ws, "AllQuestions");
     XLSX.writeFile(wb, "QuestionBankPro_All_Backup.xlsx");
@@ -3133,7 +3250,7 @@ loadLocalExtras();
 hydrateQuestionsAndAcademicAuto();
 syncModeInputs();
 renderAll();
-if (S.api) setTimeout(refresh,0); else conn(false, "সংযুক্ত নয়");
+if (S.api) setTimeout(async () => {const data=await bankCache.load(S.api); if(data){Object.assign(S,data); renderAll(); conn(false,"Cached · syncing");} await refresh();},0); else conn(false, "সংযুক্ত নয়");
 
 /* ENHANCEMENTS: ENGLISH FILTER, POPOVER CONFIG, FIT-TO-SCREEN & FULL PAPER TRANSLATION */
 if ($("quickEnFilterBtn")) {
@@ -3299,15 +3416,28 @@ const sig=()=>JSON.stringify([S.paperQuestions.map(q=>[q.id,q.type,q.options?.le
 function syncGenerated(){for(const set of generated) for(const q of set.questions){const source=S.paperQuestions[q._sourceIndex];if(!source)continue;const order=q._optionOrder;Object.assign(q,source);q.options=order.map(i=>source.options[i]);q._optionOrder=order;}}
 function createSets(){return makeMcqSets(S.paperQuestions,Number($('mcqSetCount').value)).map(set=>({...set,questions:set.questions.map(q=>({...q,_sourceIndex:S.paperQuestions.findIndex(x=>x.options?.includes(q.options[0])&&String(x.id)===String(q.id)),_optionOrder:q.options.map(o=>S.paperQuestions.find(x=>x.options?.includes(o)&&String(x.id)===String(q.id)).options.indexOf(o))}))}));}
 
+window.paperSetOrder = {save:()=>generated.map(s=>({label:s.label,order:s.questions.map(q=>[q._sourceIndex,q._optionOrder])})),restore:sets=>{generated=sets.map(s=>({label:s.label,questions:s.order.map(([i,order])=>({...S.paperQuestions[i],_sourceIndex:i,_optionOrder:order,options:order.map(j=>S.paperQuestions[i].options[j])}))}));signature=sig();}};
 function buildSets(){if(!S.paperQuestions.some(q=>q.type==='MCQ'))return msg('আগে MCQ নির্বাচন করুন।');try{generated=createSets();signature=sig();draw();extra.scrollIntoView({behavior:'smooth'});}catch(e){msg(e.message);}}
-function draw(){extra.innerHTML='';const base=$('paperPreview');if(signature!==sig()){generated=[];if(Number($('mcqSetCount').value)>1&&S.paperQuestions.some(q=>q.type==='MCQ')){try{generated=createSets();signature=sig();}catch(e){base.classList.remove('set-base-hidden');return;}}}if(!generated.length){base.classList.remove('set-base-hidden');return;}syncGenerated();base.classList.add('set-base-hidden');const serial=$('optSerialStyle').value;const layout=$('optLayoutMode').value;const header=base.querySelector('.paperhead');const body=base.querySelector('.paperbody');const page=(title,html,setLabel)=>{const el=document.createElement('div');el.className=base.className.replace('set-base-hidden','')+' set-page';el.style.cssText=base.style.cssText;el.innerHTML=(header?.outerHTML||'')+`<h3 class="set-title">${title}</h3>`+html;el.querySelectorAll('[id]').forEach(n=>n.removeAttribute('id'));el.querySelectorAll('.paperhead [contenteditable]').forEach(n=>n.removeAttribute('contenteditable'));if(setLabel){const tag=document.createElement("div");tag.className="paper-set-number";tag.textContent="Set: "+setLabel;el.querySelector(".paperhead")?.prepend(tag);}extra.append(el);};const block=qs=>`<div class="paperbody" style="${esc(body?.style.cssText||'')}">${qs.map((q,i)=>{const idx=q._sourceIndex??S.paperQuestions.indexOf(q);let html=buildQuestionBlockHtml(q,i,serial,layout);return html.replace(/(toggleManualBreak|translateSinglePaperQ|replacePaperQ|removePaperQ|syncEditedQText|syncEditedSubQText)\(\d+/g,(_,fn)=>fn+'('+idx).replace(/syncEditedOptText\(\d+, (\d+)/g,(_,j)=>'syncEditedOptText('+idx+', '+(q._optionOrder?.[Number(j)]??j)).replace('draggable="true"','draggable="false"');}).join('')}</div>`;generated.forEach(s=>page('MCQ Set '+s.label,block(s.questions),s.label));const cq=S.paperQuestions.filter(q=>q.type!=='MCQ');if(cq.length)page('CQ — Common',block(cq));if(S.showAnswerSheet)page('Answer Keys',generated.map(s=>`<section class="key-group"><h4>Set ${s.label}</h4><table class="set-key">${Array.from({length:Math.ceil(s.questions.length/10)},(_,r)=>'<tr>'+Array.from({length:10},(_,i)=>{const q=s.questions[r*10+i];return q?`<td>${formatSerialNum(r*10+i+1,serial)}. ${getOptLabel(q.options.findIndex(o=>o.correct),serial)}</td>`:'<td></td>';}).join('')+'</tr>').join('')}</table></section>`).join(''));$('horizontalAnswerSheet').classList.add('hidden');renderMath(extra);}
+function draw(){extra.innerHTML='';const base=$('paperPreview');if(signature!==sig()){generated=[];if(Number($('mcqSetCount').value)>1&&S.paperQuestions.some(q=>q.type==='MCQ')){try{generated=createSets();signature=sig();}catch(e){base.classList.remove('set-base-hidden');return;}}}if(!generated.length){base.classList.remove('set-base-hidden');return;}syncGenerated();base.classList.add('set-base-hidden');const serial=$('optSerialStyle').value;const layout=$('optLayoutMode').value;const header=base.querySelector('.paperhead');const body=base.querySelector('.paperbody');const page=(title,html,setLabel)=>{const el=document.createElement('div');el.className=base.className.replace('set-base-hidden','')+' set-page';el.style.cssText=base.style.cssText;el.innerHTML=(header?.outerHTML||'')+`<h3 class="set-title">${title}</h3>`+html;el.querySelectorAll('[id]').forEach(n=>n.removeAttribute('id'));el.querySelectorAll('.paperhead [contenteditable]').forEach(n=>n.removeAttribute('contenteditable'));if(setLabel){const tag=document.createElement("div");tag.className="paper-set-number";tag.textContent="Set: "+setLabel;el.querySelector(".paperhead")?.prepend(tag);}extra.append(el);};const block=qs=>`<div class="paperbody" style="${esc(body?.style.cssText||'')}">${qs.map((q,i)=>{const idx=q._sourceIndex??S.paperQuestions.indexOf(q);let html=buildQuestionBlockHtml(q,i,serial,layout);return html.replace(/(toggleQuestionLock|toggleManualBreak|translateSinglePaperQ|replacePaperQ|removePaperQ|syncEditedQText|syncEditedSubQText)\(\d+/g,(_,fn)=>fn+'('+idx).replace(/syncEditedOptText\(\d+, (\d+)/g,(_,j)=>'syncEditedOptText('+idx+', '+(q._optionOrder?.[Number(j)]??j)).replace('draggable="true"','draggable="false"');}).join('')}</div>`;generated.forEach(s=>page('MCQ Set '+s.label,block(s.questions),s.label));const cq=S.paperQuestions.filter(q=>q.type!=='MCQ');if(cq.length)page('CQ — Common',block(cq));if(S.showAnswerSheet)page('Answer Keys',generated.map(s=>`<section class="key-group"><h4>Set ${s.label}</h4><table class="set-key">${Array.from({length:Math.ceil(s.questions.length/10)},(_,r)=>'<tr>'+Array.from({length:10},(_,i)=>{const q=s.questions[r*10+i];return q?`<td>${formatSerialNum(r*10+i+1,serial)}. ${getOptLabel(q.options.findIndex(o=>o.correct),serial)}</td>`:'<td></td>';}).join('')+'</tr>').join('')}</table></section>`).join(''));$('horizontalAnswerSheet').classList.add('hidden');renderMath(extra);}
 $('printSets').onclick=buildSets;const original=renderPaper;renderPaper=function(){original();draw();const dim=sizes[$('paperSize').value]||sizes.A4;const landscape=$('paperOrientation').value==='landscape';document.documentElement.style.setProperty('--qbp-width',dim[landscape?1:0]);document.documentElement.style.setProperty('--qbp-height',dim[landscape?0:1]);};
 $('mcqSetCount').onchange=()=>{generated=[];signature='';renderPaper();};
 // Export a clean question paper and always include a separate consolidated key.
 function exportPages(explain=false){
   const old=S.showAnswerSheet;const headerEdits=[...$('paperPreview').querySelectorAll('.paperhead [id]')].map(n=>[n.id,n.innerHTML]);try{S.showAnswerSheet=true;renderPaper();for(const [id,html] of headerEdits){const n=$(id);if(n)n.innerHTML=html;}for(const page of extra.children){const head=page.querySelector('.paperhead');if(head){const tag=head.querySelector('.paper-set-number');head.innerHTML=$('paperPreview').querySelector('.paperhead').innerHTML;if(tag)head.prepend(tag);head.querySelectorAll('[id]').forEach(n=>n.removeAttribute('id'));}}
-  const pages=generated.length?[...extra.children]:[$('paperPreview'),...(S.paperQuestions.some(q=>q.type==='MCQ')?[$('horizontalAnswerSheet')]:[])];
-  return pages.map((p,i)=>{const c=p.cloneNode(true);c.classList.remove('show-answer-sheet','hidden','set-base-hidden');c.querySelectorAll('.qtools,.katex-mathml'+(explain?'':',.paper-explanation')).forEach(x=>x.remove());c.querySelectorAll('[contenteditable]').forEach(x=>x.removeAttribute('contenteditable'));c.querySelectorAll('.is-correct-opt').forEach(x=>{if(explain)x.append(' ✓');x.classList.remove('is-correct-opt');});c.style.setProperty('font-family',$('paperFont').value);return c;});
+  let pages=generated.length?[...extra.children]:[$('paperPreview'),...(S.paperQuestions.some(q=>q.type==='MCQ')?[$('horizontalAnswerSheet')]:[])];
+  const choice=window.paperExportChoice;
+  if(choice){
+    pages=pages.filter(p=>{
+      const label=p.querySelector(".paper-set-number")?.textContent;
+      if(choice.set && label && label!=="Set: "+choice.set)return false;
+      if(!choice.key && (p.id==="horizontalAnswerSheet" || p.querySelector(".key-group")))return false;
+      return true;
+    });
+    explain=choice.explain;
+  }
+  return pages.map((p,i)=>{const c=p.cloneNode(true);
+    if(choice?.set)c.querySelectorAll(".key-group").forEach(g=>{if(g.querySelector("h4")?.textContent!=="Set "+choice.set)g.remove();});
+c.classList.remove('show-answer-sheet','hidden','set-base-hidden');c.querySelectorAll('.qtools,.katex-mathml'+(explain?'':',.paper-explanation')).forEach(x=>x.remove());c.querySelectorAll('[contenteditable]').forEach(x=>x.removeAttribute('contenteditable'));c.querySelectorAll('.is-correct-opt').forEach(x=>{if(explain)x.append(' ✓');x.classList.remove('is-correct-opt');});c.style.setProperty('font-family',$('paperFont').value);return c;});
   }finally{S.showAnswerSheet=old;renderPaper();for(const [id,html] of headerEdits){const n=$(id);if(n)n.innerHTML=html;}}}
 function exportCss(){const d=sizes[$('paperSize').value]||sizes.A4;const dim=$('paperOrientation').value==='landscape'?d.slice().reverse():d;return `@page Section1{size:${dim.join(' ')};margin:12mm} @page{size:${dim.join(' ')};margin:12mm} body{font-family:${$('paperFont').value};font-size:${Number($('paperFontSize').value)||12}pt;color:#111} .export-page{page-break-before:always;break-before:page}.export-page:first-child{page-break-before:auto;break-before:auto}.paperhead,.set-title{text-align:center}.paperhead{border-bottom:1px solid #000;padding-bottom:8px;margin-bottom:10px}.paperhead h2{font-size:16pt;margin:0}.paperhead h3{font-size:12.5pt;margin:2px}.paper-meta-row{display:flex;justify-content:space-between;gap:8px;font-size:10.5pt}.paper-inst{font-style:italic;font-size:10pt}.paper-set-number{text-align:right;font-weight:bold}.qblock{page-break-inside:avoid;break-inside:avoid;margin-bottom:8px}.opts{display:grid;grid-template-columns:1fr 1fr;margin-left:12px;gap:2px 10px}.opts.stacked{grid-template-columns:1fr}.subqs{margin-left:12px}.sectionhead{text-align:center;font-weight:bold;border-block:1px solid #000;column-span:all}.set-key,.answer-key-table{width:100%;border-collapse:collapse;table-layout:fixed}.set-key td,.answer-key-table td{border:1px solid #555;text-align:center;padding:3px 1px;font-size:10pt;width:10%}.key-group{break-inside:avoid;page-break-inside:avoid;margin:8px 0}.key-group h4{margin:4px 0}.hide-mcq-marks .mcq-mark-tag,.hide-cq-marks .cq-mark-tag{display:none}.page-break-marker{font-size:0;break-before:page}.qtitle{color:${document.documentElement.style.getPropertyValue('--question-ink')||'#111111'}}.opts{color:${document.documentElement.style.getPropertyValue('--option-ink')||'#111111'}}.qtitle>span:not(.q-serial-num){font-weight:${$('toggleQuestionBold').checked?700:400}}.q-serial-num{font-weight:${$('toggleSerialBold').checked?700:400}}`}
 function exportHtml(word=false,explain=false){const pages=exportPages(explain);return pages.map(c=>{if(word){c.querySelectorAll('.opts').forEach(o=>{const cells=[...o.children];const t=document.createElement('table');t.style.cssText='width:100%;border-collapse:collapse;color:'+(document.documentElement.style.getPropertyValue('--option-ink')||'#111111');const n=o.classList.contains('stacked')?1:2;for(let i=0;i<cells.length;i+=n){const r=t.insertRow();for(let j=0;j<n&&i+j<cells.length;j++){const td=r.insertCell();td.style.width=100/n+'%';td.innerHTML=cells[i+j].innerHTML;}}o.replaceWith(t);});c.querySelectorAll('.paperbody').forEach(b=>{const n=Number(b.style.columnCount)||1;if(n>1){const children=[...b.children];if(children.some(x=>!x.classList.contains('qblock')))return;const t=document.createElement('table');t.style.cssText='width:100%;table-layout:fixed;border-collapse:collapse';const r=t.insertRow();const per=Math.ceil(children.length/n);for(let i=0;i<n;i++){const td=r.insertCell();td.style.cssText='vertical-align:top;width:'+100/n+'%;padding:0 5pt;'+(i?'border-left:'+b.style.columnRule:'');children.slice(i*per,(i+1)*per).forEach(x=>td.append(x));}b.style.columnCount='1';b.append(t);}});}return `<div class="export-page ${c.className}" style="font-family:${esc($('paperFont').value)}">${c.innerHTML}</div>`;}).join('');}
@@ -3333,7 +3463,20 @@ const rules=$('chapterRules')?.closest('.setup-step');if(rules){const filters=do
 (()=>{const bar=document.querySelector('.paper-format-bar');const l=document.createElement('label');l.textContent='অপশনের রং ';const c=document.createElement('input');c.type='color';c.value='#111111';l.append(c);bar.append(l);c.oninput=()=>document.documentElement.style.setProperty('--option-ink',c.value);$('toggleQuestionBold').onchange=()=>document.documentElement.classList.toggle('question-bold',$('toggleQuestionBold').checked);const apply=mode=>{document.documentElement.classList.toggle('dashboard-modern',mode==='modern');storage.setItem('qbp_dashboard_mode',mode);$('modernDashboard').classList.toggle('primary',mode==='modern');$('classicDashboard').classList.toggle('primary',mode==='classic');};$('modernDashboard').onclick=()=>apply('modern');$('classicDashboard').onclick=()=>apply('classic');apply(storage.getItem('qbp_dashboard_mode')||'modern');})();
 
 // v5.1.3 dashboard instant search, using already loaded data.
-(()=>{const input=$('homeSearch'), results=$('homeSearchResults');let limit=30;function drawSearch(){const term=input.value.trim().normalize('NFC').toLowerCase();results.replaceChildren();if(!term)return;const rows=S.questions.filter(q=>q.active!==false&&[q.text,q.board,q.year,clsName(q.classId),subjName(q.subjectId),chapName(q.chapterId),S.topics.find(t=>String(t.id)===String(q.topicId))?.name,...(q.options||[]).map(o=>o.text),...(q.subQuestions||[]).map(o=>o.text)].join(' ').normalize('NFC').toLowerCase().includes(term));const count=document.createElement('p');count.textContent=rows.length+' টি প্রশ্ন পাওয়া গেছে';results.append(count);for(const q of rows.slice(0,limit)){const card=document.createElement('article');card.className='q-card';card.innerHTML=`<div class="qc-meta">${qbpTags(q)}</div><div class="q-stem-text">${esc(q.text).replace(/\n/g,'<br>')}</div>${renderOptionsBlockHtml(q)}`;const actions=document.createElement('div');actions.className='qc-actions';for(const [label,fn] of [['প্রশ্ন দেখুন',()=>openViewQ(q.id)],['+ প্রশ্নপত্র',()=>addSingleToPaper(q.id)]]){const b=document.createElement('button');b.type='button';b.textContent=label;b.onclick=fn;actions.append(b);}card.append(actions);results.append(card);}if(rows.length>limit){const b=document.createElement('button');b.textContent='আরও দেখুন';b.onclick=()=>{limit+=30;drawSearch();};results.append(b);}renderMath(results);}input.oninput=()=>{limit=30;drawSearch();};const old=renderAll;renderAll=function(){old();drawSearch();};})();
+(()=>{const input=$('homeSearch'), results=$('homeSearchResults');let limit=30,token=0,indexed=null,worker=null;
+try { const url=URL.createObjectURL(new Blob(["let index=[];\nfunction words(value){return String(value??'').normalize('NFC').toLowerCase();}\nself.onmessage=({data})=>{\n  if(data.rows){\n    const maps=data.academics.map(rows=>new Map(rows.map(r=>[String(r.id),r.name])));\n    index=[];\n    data.rows.forEach((q,i)=>{\n      if(q.active===false)return;\n      const fields=[q.text,q.board,q.year,...[q.classId,q.subjectId,q.chapterId,q.topicId].map((id,j)=>maps[j].get(String(id))),...(q.options||[]).map(o=>o.text),...(q.subQuestions||[]).map(o=>o.text)];\n      index.push([i,words(fields.join(' '))]);\n    });\n  } else {\n    const term=words(data.term),indices=[];let total=0;\n    for(const [i,text] of index)if(text.includes(term)){total++;if(indices.length<data.limit)indices.push(i);}\n    self.postMessage({indices,total,token:data.token});\n  }\n};\n"], {type:"text/javascript"})); try { worker=new Worker(url); } finally { URL.revokeObjectURL(url); } } catch {}
+function drawSearch(){
+  const term=input.value.trim().normalize('NFC').toLowerCase();
+  token++;results.replaceChildren();if(!term)return;
+  if(worker){
+    if(indexed!==S.questions){worker.postMessage({rows:S.questions,academics:[S.classes,S.subjects,S.chapters,S.topics]});indexed=S.questions;}
+    worker.postMessage({term,limit,token});return;
+  }
+  const rows=S.questions.filter(q=>q.active!==false&&[q.text,q.board,q.year,clsName(q.classId),subjName(q.subjectId),chapName(q.chapterId),S.topics.find(t=>String(t.id)===String(q.topicId))?.name,...(q.options||[]).map(o=>o.text),...(q.subQuestions||[]).map(o=>o.text)].join(' ').normalize('NFC').toLowerCase().includes(term));show(rows,rows.length);
+}
+if(worker){worker.onmessage=({data})=>{if(data.token===token)show(data.indices.map(i=>S.questions[i]),data.total);};
+worker.onerror=()=>{worker.terminate();worker=null;drawSearch();};}
+function show(rows,total){results.replaceChildren();const count=document.createElement('p');count.textContent=total+' টি প্রশ্ন পাওয়া গেছে';results.append(count);for(const q of rows.slice(0,limit)){const card=document.createElement('article');card.className='q-card';card.innerHTML=`<div class="qc-meta">${qbpTags(q)}</div><div class="q-stem-text">${esc(q.text).replace(/\n/g,'<br>')}</div>${renderOptionsBlockHtml(q)}`;const actions=document.createElement('div');actions.className='qc-actions';for(const [label,fn] of [['প্রশ্ন দেখুন',()=>openViewQ(q.id)],['+ প্রশ্নপত্র',()=>addSingleToPaper(q.id)]]){const b=document.createElement('button');b.type='button';b.textContent=label;b.onclick=fn;actions.append(b);}card.append(actions);results.append(card);}if(total>limit){const b=document.createElement('button');b.textContent='আরও দেখুন';b.onclick=()=>{limit+=30;drawSearch();};results.append(b);}renderMath(results);}let searchTimer;input.oninput=()=>{limit=30;clearTimeout(searchTimer);searchTimer=setTimeout(drawSearch,150);};const old=renderAll;renderAll=function(){old();drawSearch();};})();
 
 function qbpTags(q,sourceOnly=false){const tags=sourceOnly?[q.sourceType,q.board,q.year]:[q.type,clsName(q.classId),subjName(q.subjectId),chapName(q.chapterId),S.topics.find(t=>String(t.id)===String(q.topicId))?.name,q.sourceType,q.board,q.year,q.difficulty];return `<div class="qbp-tags">${tags.filter(Boolean).map((v,i)=>`<span class="tag-${i%4}">${esc(v)}</span>`).join('')}</div>`;}
 // v5.1.4 public developer portfolio; writes require the existing server admin token.
@@ -3359,7 +3502,7 @@ function proCard(x){const id=esc(JSON.stringify(String(x.id))), action=(label,fn
  const answerLabel=controls.querySelector('label');const answerText=make('span');answerLabel.replaceChildren(answerLabel.querySelector('input'),answerText);tr(answerText,'উত্তর দেখুন','Show Answers');tr(controls.querySelector('button'),'সব নির্বাচন','Select all');
  const oldRender=renderBank;renderBank=function(){oldRender();$('questionCount').textContent=filteredQuestions().length+(S.lang==='bn'?'টি প্রশ্ন পাওয়া গেছে':' questions found');chips.hidden=!chips.children.length;for(const row of $('questionRows').rows){const c=row.querySelector('.row-chk');if(c)row.classList.toggle('v516-selected',c.checked);}const term=$('search').value.trim();if(term.length>1){for(const el of bank.querySelectorAll('.q-stem-text,.opt-txt')){const walker=document.createTreeWalker(el,NodeFilter.SHOW_TEXT);const nodes=[];while(walker.nextNode())nodes.push(walker.currentNode);for(const n of nodes){if(n.parentElement.closest('mjx-container,.katex,mark'))continue;const at=n.data.toLocaleLowerCase().indexOf(term.toLocaleLowerCase());if(at<0)continue;const f=document.createDocumentFragment();f.append(n.data.slice(0,at));const m=make('mark','v516-match',n.data.slice(at,at+term.length));f.append(m,n.data.slice(at+term.length));n.replaceWith(f);}}}};
  bank.addEventListener('change',e=>{if(e.target.matches('.row-chk'))e.target.closest('tr')?.classList.toggle('v516-selected',e.target.checked);});
- const home=$('view-dashboard'),hero=home.querySelector('.landing-hero');tr(hero.querySelector('h1'),'প্রশ্ন তৈরি হোক আরও সহজ','Create question papers effortlessly');tr(hero.querySelector('p'),'দেশের একমাত্র ফ্রি প্রশ্নপত্র তৈরির ওয়েবসাইট','Bangladesh’s only free question paper maker');tr(hero.querySelector('.slogan-pill'),'সবার জন্য সম্পূর্ণ বিনামূল্যে','Free for everyone');tr(hero.querySelector('[data-goto=developer]'),'ডেভেলপার পরিচিতি','Developer Info');tr(hero.querySelector('[data-goto=paper]'),'প্রশ্নপত্র তৈরি করুন','Create Paper');
+ const home=$('view-dashboard'),hero=home.querySelector('.landing-hero');tr(hero.querySelector('h1'),'প্রশ্ন তৈরি হোক আরও সহজ','Create question papers effortlessly');tr(hero.querySelector('p'),'প্রশ্ন বাছুন, সেট সাজান এবং প্রিন্টের জন্য প্রশ্নপত্র তৈরি করুন।','Choose questions, arrange sets and prepare your paper for print.');tr(hero.querySelector('.slogan-pill'),'Turbo Paper Studio','Turbo Paper Studio');tr(hero.querySelector('[data-goto=developer]'),'ডেভেলপার পরিচিতি','Developer Info');tr(hero.querySelector('[data-goto=paper]'),'প্রশ্নপত্র তৈরি করুন','Create Paper');
  const art=make('div','v516-hero-art');art.setAttribute('aria-hidden','true');art.innerHTML='<svg viewBox="0 0 160 130"><circle cx="80" cy="65" r="61" fill="#cce8d9"/><rect x="44" y="9" width="78" height="111" rx="9" fill="white" stroke="#8dbba5"/><path d="M58 27h49" stroke="#12634b" stroke-width="7" stroke-linecap="round"/><g fill="none" stroke="#21815d" stroke-width="3"><path d="M57 48l5 5 9-11M57 69l5 5 9-11M57 90l5 5 9-11"/></g><path d="M80 48h27M80 69h27M80 90h27" stroke="#a9cbb9" stroke-width="5" stroke-linecap="round"/></svg>';hero.append(art);
  const titles=['প্রশ্ন ব্যাংক','প্রশ্নপত্র তৈরি','মডেল টেস্ট','Leaderboard'],en=['Question Bank','Paper Studio','Model Test','Leaderboard'];home.querySelectorAll('.feat-card').forEach((c,i)=>{tr(c.querySelector('h3'),titles[i],en[i]);c.querySelector('p').hidden=true;c.tabIndex=0;c.setAttribute('role','button');c.addEventListener('keydown',e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();c.click();}});});tr(home.querySelector('.home-search-panel label'),'প্রশ্ন খুঁজুন','Search questions');tr($('homeSearch'),'প্রশ্ন, অধ্যায়, টপিক খুঁজুন…','Search questions, chapters, topics…','placeholder');
  const entry=$('view-entry'),types=['বহুনির্বাচনি (MCQ)','বহুপদী MCQ','সৃজনশীল (CQ)','সংক্ষিপ্ত (SQ)','রচনামূলক','চিত্রভিত্তিক'],typesEn=['MCQ','Multi-statement MCQ','Creative (CQ)','Short (SQ)','Broad Question','Image Question'];entry.querySelectorAll('[data-open-entry]').forEach((e,i)=>{tr(e,['☷','≡','▤','≡','▧','▣'][i]+' '+types[i],typesEn[i]);e.dataset.typeColor=i;});entry.querySelectorAll('.tpl-card').forEach((c,i)=>{tr(c.querySelector('h3'),types[i],typesEn[i]);c.dataset.typeColor=i;});entry.querySelectorAll('.cardhead h2').forEach((e,i)=>{if(i<2)tr(e,['একক প্রশ্ন যুক্ত করুন','Excel দিয়ে প্রশ্ন যুক্ত করুন'][i],['Single Question Entry','Bulk Excel Upload'][i]);});
@@ -3396,4 +3539,325 @@ function proCard(x){const id=esc(JSON.stringify(String(x.id))), action=(label,fn
  function show(tab,x){current=[tab,x.id];detail.hidden=false;detail.replaceChildren();const rows=qs(tab,x);detail.append(el('h2','',x.name+' · '+rows.length+' questions'),btn('Close',()=>{detail.hidden=true;current=null;}));const counts=el('div','v517-stats');for(const type of ['MCQ','CQ','Short Question','Broad Question','Image-based Question'])counts.append(el('span','',type+' · '+rows.filter(q=>q.type===type).length));detail.append(counts);const query=el('input');query.placeholder='Search questions';detail.append(query);const list=el('div','v517-question-list');detail.append(list);const draw=()=>{list.replaceChildren();for(const q of rows.filter(q=>q.text.toLowerCase().includes(query.value.toLowerCase()))){const r=el('article','v517-ac-question');r.append(el('strong','',q.text));const o=el('div');o.innerHTML=renderOptionsBlockHtml(q);r.append(o,el('small','', [q.type,q.difficulty,q.sourceType,q.board,q.year].filter(Boolean).join(' · ')));const a=el('div','v517-actions');a.append(btn('View',()=>openViewQ(q.id)),btn('Edit',()=>editQ(q.id)),btn('Delete',()=>run(async()=>{await delQ(q.id);}), 'v517-danger'),btn('+ Paper',()=>addSingleToPaper(q.id)));r.append(a);list.append(r);}renderMath(list);};query.oninput=draw;draw();}
  const old=renderSetup;renderSetup=function(){old();if(!S.isAdmin){detail.hidden=true;return;}stats.replaceChildren();for(const key of Object.keys(names))stats.append(el('span','',names[key]+' · '+S[key].length));stats.append(el('span','', 'Questions · '+S.questions.filter(q=>q.active!==false).length));const tab=S.tab; $('setupTitle').textContent=names[tab]||tab;filters.forEach((s,i)=>{const key=s.dataset.entity,prev=s.value;s.replaceChildren(new Option('All '+key,''));let items=S[key];if(i===1&&filters[0].value)items=items.filter(x=>eq(x.classId,filters[0].value));if(i===2&&filters[1].value)items=items.filter(x=>eq(x.subjectId,filters[1].value));items.forEach(x=>s.add(new Option(x.name,x.id)));s.value=prev;if(s.selectedIndex<0)s.value='';s.hidden=tab==='boards'||Object.keys(fields).indexOf(tab)<=i;});const parent=x=>tab==='topics'?S.chapters.find(c=>eq(c.id,x.chapterId)):tab==='chapters'?S.subjects.find(c=>eq(c.id,x.subjectId)):null;const rows=S[tab].filter(x=>{const p=parent(x),ch=tab==='topics'?p:tab==='chapters'?x:null,sub=tab==='subjects'?x:S.subjects.find(s=>eq(s.id,ch?.subjectId));return x.name.toLowerCase().includes(search.value.toLowerCase())&&(!filters[0].value||filters[0].hidden||eq(x.classId||ch?.classId||sub?.classId,filters[0].value))&&(!filters[1].value||filters[1].hidden||eq(ch?.subjectId,filters[1].value))&&(!filters[2].value||filters[2].hidden||eq(x.chapterId,filters[2].value));});$('setupHead').innerHTML='<tr><th>Name</th><th>Parent</th><th>Questions</th><th>Actions</th></tr>';$('setupRows').replaceChildren();let last=null;for(const x of rows.slice().sort((a,b)=>grouped.checked?String(parent(a)?.name||'').localeCompare(String(parent(b)?.name||'')):0)){const p=parent(x);if(grouped.checked&&p&&last!==p.id){const r=el('tr','v517-group');const td=el('td','',p.name);td.colSpan=4;r.append(td);$('setupRows').append(r);last=p.id;}const r=el('tr');r.append(el('td','',x.name),el('td','',grouped.checked&&p?'—':p?.name||clsName(x.classId)||'—'));const n=el('td');n.append(btn(String(qs(tab,x).length),()=>show(tab,x),'v517-count'));const a=el('td');a.append(btn('Edit',()=>openAcademic(tab,x.id)),btn('Delete',()=>delAcademic(tab,x.id),'v517-danger'));r.append(n,a);$('setupRows').append(r);}$('setupEmpty').classList.toggle('hidden',rows.length>0);if(current){const [k,id]=current,x=S[k].find(y=>eq(y.id,id));if(x)show(k,x);else{current=null;detail.hidden=true;}}};
  const oldAll=renderAll;renderAll=function(){oldAll();drawDup();};renderSetup();
+})();
+
+;
+function mountPaperWorkspace({view,tools,heading,modes,guide,actions,editor,context,dialog,open,button,hybrid}) {
+  const bn=()=>S.lang==='bn', t=(b,e)=>bn()?b:e;
+  const make=(tag,cls,txt='')=>{const el=document.createElement(tag);el.className=cls;el.textContent=txt;return el;};
+  const paths={paper:'M6 3h9l4 4v14H6z M14 3v5h5 M9 12h6 M9 16h5',pen:'m5 15 10-10 4 4L9 19l-5 1z M13 7l4 4',list:'M8 6h12 M8 12h12 M8 18h12 M4 6h.1 M4 12h.1 M4 18h.1',export:'M12 16V3m-4 4 4-4 4 4 M5 15v5h14v-5'};
+  function icon(name){const span=make('span','ps-icon');span.setAttribute('aria-hidden','true');span.innerHTML='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="'+paths[name]+'"/></svg>';return span;}
+  const auto=$('paperTab-auto'),preview=$('previewFitViewport'),canvas=view.querySelector('.preview-full-card');
+  const toolbar=make('div','ps-commandbar'), rail=make('aside','ps-rail'), inspector=make('aside','ps-inspector');
+  canvas.before(rail);canvas.after(inspector);editor.before(toolbar);
+  let currentSet='',step=0;
+  view.classList.add('ps-workspace');
+  heading.prepend(icon('paper')); guide.remove();
+  const menu=make('details','ps-more'),summary=make('summary','','⋯');summary.setAttribute('aria-label','Studio menu');menu.append(summary,actions);tools.append(menu);
+  actions.addEventListener('click',()=>menu.open=false);
+  function showTools(){if(view.dataset.studioMode==='Detailed')view.classList.toggle('ps-ribbon-closed');else view.classList.toggle('ps-edit-open');editor.querySelector('.pro-panels').hidden=false;}
+  button(toolbar,t('সেটআপ','Setup'),()=>wizard(1));
+  button(toolbar,t('নিজে বাছুন','Pick questions'),()=>switchPaperSubTab('manual'));
+  const allTools=button(toolbar,t('সব টুল','All tools'),showTools);allTools.prepend(icon('pen'));
+  for(const label of ['Undo','Redo']){const original=[...editor.querySelectorAll('button')].find(b=>b.textContent===label);if(original){original.title=label;original.onmousedown=e=>e.preventDefault();toolbar.append(original);}}
+  const browse=button(toolbar,t('পৃষ্ঠা ও সেট','Pages & sets'),()=>view.classList.toggle('ps-rail-closed'));
+  browse.className='ps-detailed-only';
+  button(toolbar,t('বৈশিষ্ট্য','Properties'),()=>view.classList.toggle('ps-inspector-closed')).className='ps-detailed-only';
+  const exp=button(tools,'Export',exportDialog);exp.className='ps-primary';exp.prepend(icon('export'));
+  const empty=make('section','ps-welcome');
+  const emblem=make('div','ps-emblem');emblem.append(icon('paper'));
+  const welcomeTitle=make('h2','',t('নতুন প্রশ্নপত্র তৈরি করুন','Create a question paper'));
+  const intro=make('p','',t('বিষয় ও প্রশ্নসংখ্যা ঠিক করুন, অথবা ব্যাংক থেকে নিজেই প্রশ্ন বেছে নিন।','Set a subject and question count, or pick questions from the bank.'));
+  const start=make('div','ps-start');empty.append(emblem,welcomeTitle,intro,start);
+  button(start,t('অটো প্রশ্ন তৈরি','Generate automatically'),()=>wizard(1)).className='ps-primary';
+  button(start,t('নিজে প্রশ্ন বাছুন','Choose manually'),()=>switchPaperSubTab('manual'));
+  preview.before(empty);
+  const returnBtn=button($('paperTab-manual'),t('পেপারে ফিরুন','Back to paper'),()=>switchPaperSubTab('auto'));$('paperTab-manual').prepend(returnBtn);
+  hybrid.textContent=t('বাকি প্রশ্ন অটো পূরণ','Auto-fill remaining questions');
+  function selectField(parent,id,title,onChange) {
+    const original=$(id),label=make('label','ps-field',title),copy=original.cloneNode(true);
+    copy.removeAttribute('id');copy.removeAttribute('onchange');copy.value=original.value;
+    copy.onchange=()=>{original.value=copy.value;original.dispatchEvent(new Event('change',{bubbles:true}));onChange?.();};
+    label.append(copy);parent.append(label);return copy;
+  }
+  function wizard(n){
+    step=n;open(t('প্রশ্নপত্র সেটআপ','Paper setup'));dialog.classList.add('ps-dialog');
+    const steps=make('div','ps-steps');dialog.append(steps);
+    [t('বিষয় বাছুন','Subject'),t('প্রশ্ন সাজান','Questions'),t('প্রিভিউ','Preview')].forEach((name,i)=>{const item=make('span',i+1===step?'current':'',(i+1)+' · '+name);steps.append(item);});
+    const grid=make('div','ps-fields');dialog.append(grid);
+    if(n===1){
+      renderPaperSelectors();
+      for(const [id,title] of [['pClass',t('শ্রেণি','Class')],['pSubject',t('বিষয়','Subject')],['pChapter',t('অধ্যায়','Chapter')],['pTopic',t('টপিক','Topic')]])selectField(grid,id,title,()=>wizard(1));
+      button(dialog,t('প্রশ্ন সাজান','Choose questions'),()=>wizard(2)).className='ps-primary';
+    }else{
+      const label=make('label','ps-field',t('প্রশ্নের ধরন','Question type')),type=make('select','');
+      for(const [value,name] of [['MCQ','MCQ'],['CQ','CQ'],['CQ_MCQ','CQ + MCQ']])type.add(new Option(name,value));
+      type.value=S.paperMode;label.append(type);grid.append(label);
+      type.onchange=()=>{view.querySelector('[data-pmode="'+type.value+'"]').click();wizard(2);};
+      if(S.paperMode!=='CQ')selectField(grid,'pMcqTarget',t('MCQ সংখ্যা','MCQ count'));
+      if(S.paperMode!=='MCQ')selectField(grid,'pCqTarget',t('CQ সংখ্যা','CQ count'));
+      selectField(grid,'mcqSetCount',t('সেট সংখ্যা','Sets'));
+      button(dialog,t('পিছনে','Back'),()=>wizard(1));
+      button(dialog,t('প্রশ্নপত্র তৈরি করুন','Generate paper'),()=>{
+        const old=S.paperQuestions;$('generate').click();
+        if(S.paperQuestions!==old&&S.paperQuestions.length){dialog.close();view.classList.remove('ps-edit-open','ps-config-open');switchPaperSubTab('auto');preview.scrollIntoView({block:'start'});}
+        else {if(!S.paperQuestions.length&&old.length){S.paperQuestions=old;renderPaper();}let note=dialog.querySelector('.ps-feedback');if(!note){note=make('p','ps-feedback');dialog.append(note);}note.textContent=t('নির্বাচিত বিষয়, প্রশ্নসংখ্যা ও ব্যাংকের উপলব্ধ প্রশ্ন যাচাই করুন।','Check the subject, target counts and available questions.');}
+      }).className='ps-primary';
+    }
+  }
+  function exportDialog(){
+    open(t('প্রশ্নপত্র এক্সপোর্ট','Export paper'));dialog.classList.add('ps-dialog');
+    if(!S.paperQuestions.length){dialog.append(make('p','',t('আগে প্রশ্নপত্রে প্রশ্ন যুক্ত করুন।','Add questions to your paper first.')));return;}
+    const scope=make('select',''),format=make('select','');
+    scope.add(new Option(t('সব সেট','All sets'),''));
+    for(const set of window.paperSetOrder.save())scope.add(new Option('Set '+set.label,set.label));
+    scope.value=currentSet;
+    for(const [value,name] of [['print','Print'],['pdf','PDF'],['docx','Word (.docx)']])format.add(new Option(name,value));
+    const field=(name,input)=>{const l=make('label','ps-field',name);l.append(input);dialog.append(l);};
+    field(t('সেট নির্বাচন','Choose sets'),scope);field(t('ফরম্যাট','Format'),format);
+    function check(text,checked){const l=make('label','ps-check',text),el=make('input','');el.type='checkbox';el.checked=checked;l.prepend(el);dialog.append(l);return el;}
+    const key=check(t('উত্তরমালা যুক্ত করুন','Include answer key'),true),explain=check(t('ব্যাখ্যাসহ','Include explanations'),false);
+    button(dialog,'Export',()=>{dialog.close();window.paperExportChoice={set:scope.value,key:key.checked,explain:explain.checked};try{$({print:'printPaper',pdf:'downloadPdfBtn',docx:'downloadDocxBtn'}[format.value]).click();}finally{delete window.paperExportChoice;}}).className='ps-primary';
+  }
+  function config(id){
+    switchPaperSubTab('auto');view.classList.add('ps-config-open');auto.classList.remove('v516-settings-closed');
+    const p=$(id);if(p.classList.contains('hidden'))view.querySelector('[data-pop="'+id+'"]')?.click();
+    p.scrollIntoView({block:'nearest'});
+  }
+  const settingsToggle=button(toolbar,t('বিস্তারিত সেটআপ','More settings'),()=>{if(view.classList.contains('ps-config-open'))view.classList.remove('ps-config-open');else config('pop-qsetup');});
+  settingsToggle.className='ps-settings-link';
+  function properties(header=false){
+    inspector.replaceChildren(make('h3','',t('বৈশিষ্ট্য','Properties')));
+    button(inspector,t('বন্ধ করুন','Close'),()=>view.classList.add('ps-inspector-closed'));
+    if(header){button(inspector,t('প্রতিষ্ঠান ও হেডার','Institution & header'),()=>config('pop-pagesetup'));}
+    else if(!context.hidden){inspector.append(make('p','',context.querySelector('strong').textContent));}
+    button(inspector,t('পৃষ্ঠা ও মার্জিন','Page settings'),()=>config('pop-pagesetup'));
+    button(inspector,t('প্রশ্ন ও বণ্টন','Question settings'),()=>config('pop-qsetup'));
+    button(inspector,t('অধ্যায় ও উৎস','Chapters & sources'),()=>config('pop-settings'));
+  }
+  function refreshLayout(){
+    const has=Boolean(S.paperQuestions.length);
+    view.classList.toggle('ps-empty',!has);empty.hidden=has;
+    const pages=[...$('setPreviewPages').children];rail.replaceChildren(make('h3','',t('পৃষ্ঠা ও সেট','Pages & sets')));
+    const labels=window.paperSetOrder.save().map(s=>s.label);
+    if(!labels.includes(currentSet))currentSet='';
+    for(const page of pages.length?pages:[$('paperPreview')]){
+      const label=page.querySelector('.paper-set-number')?.textContent.replace('Set: ','')||'';
+      const b=button(rail,page.querySelector('.set-title')?.textContent||t('মূল প্রশ্নপত্র','Question paper'),()=>{currentSet=label;page.scrollIntoView({block:'start',behavior:'smooth'});for(const item of rail.querySelectorAll('button'))item.classList.toggle('selected',item===b);});
+      if(label&&label===currentSet)b.classList.add('selected');
+    }
+    context.hidden=true;properties();
+  }
+  const render=renderPaper;renderPaper=function(){render();refreshLayout();};
+  for(const [name,fn] of [[t('বদলান','Replace'),replacePaperQ],[t('লক / আনলক','Lock / unlock'),toggleQuestionLock],[t('সরান','Remove'),removePaperQ]]){
+    button(context,name,()=>{const i=Number(context.dataset.index);if(S.paperQuestions[i])fn(i);});
+  }
+  const power=button(context,'x²',()=>window.formatSelectionText('superscript'));power.onmousedown=e=>e.preventDefault();
+  const color=make('input','');color.type='color';color.title=t('লেখার রং','Text color');color.onchange=()=>window.formatSelectionText('foreColor',color.value);context.append(color);
+  $('printPagesWrapper').addEventListener('focusin',e=>{
+    const block=e.target.closest('.qblock'),paper=e.target.closest('.set-page');
+    if(paper?.querySelector('.paper-set-number'))currentSet=paper.querySelector('.paper-set-number').textContent.replace('Set: ','');
+    if(block){context.dataset.index=block.querySelector('.qtitle [onblur]')?.getAttribute('onblur').match(/\d+/)?.[0]||block.dataset.pidx;
+      for(const el of view.querySelectorAll('.ps-selected'))el.classList.remove('ps-selected');block.classList.add('ps-selected');}
+    else context.hidden=true;
+    properties(Boolean(e.target.closest('.paperhead')));
+  });
+  const floating=make('div','ps-floating');floating.hidden=true;view.append(floating);
+  for(const [label,cmd] of [['B','bold'],['I','italic'],['U','underline'],['x²','superscript']]){
+    const b=button(floating,label,()=>window.formatSelectionText(cmd));b.title=cmd;b.setAttribute('aria-label',cmd);b.onmousedown=e=>e.preventDefault();
+  }
+  const ink=make('input','');ink.type='color';ink.title=t('লেখার রং','Text color');ink.setAttribute('aria-label',ink.title);
+  ink.onchange=()=>window.formatSelectionText('foreColor',ink.value);floating.append(ink);
+  function positionSelection(){
+    const sel=window.getSelection();
+    if(!sel.rangeCount||sel.isCollapsed||!preview.contains(sel.anchorNode)||!preview.contains(sel.focusNode)){floating.hidden=true;return;}
+    const rect=sel.getRangeAt(0).getBoundingClientRect?.();
+    if(!rect||rect.bottom<0||rect.top>window.innerHeight){floating.hidden=true;return;}
+    floating.hidden=false;
+    floating.style.left=Math.max(8,Math.min(rect.left,window.innerWidth-floating.offsetWidth-8))+'px';
+    floating.style.top=Math.max(8,rect.top-floating.offsetHeight-6)+'px';
+  }
+  document.addEventListener('selectionchange',positionSelection);
+  document.addEventListener('scroll',()=>{floating.hidden=true;},true);
+  const oldSetMode=()=>{view.classList.remove('ps-edit-open','ps-config-open','ps-ribbon-closed');if(window.innerWidth<=800)view.classList.add('ps-inspector-closed');};
+  oldSetMode();
+  modes.addEventListener('click',oldSetMode);
+  // Keep the original setup controls and handlers reachable from every mode.
+  const names=['লেখা','প্রশ্ন','পৃষ্ঠা','যোগ করুন','ভিউ'];[...editor.querySelector('.pro-tabs').children].forEach((el,i)=>{if(bn()&&names[i])el.textContent=names[i];});
+  refreshLayout();
+  if(location.hash==='#paper')nav('paper');
+}
+
+;
+(() => {
+  const view = $('view-paper'), editor = view.querySelector('.pro-studio');
+  const tools = document.createElement('section');
+  tools.className = 'turbo-tools';
+  view.prepend(tools);
+  const heading = document.createElement('h2');
+  heading.textContent = 'Turbo Paper Studio';
+  const modes = document.createElement('div');
+  modes.className = 'turbo-modes';
+  modes.setAttribute('aria-label','Studio mode');
+  const guide=document.createElement('div');guide.className='turbo-guide';
+  const actions = document.createElement('div');
+  actions.className = 'turbo-actions';
+  const status = document.createElement('small');
+  status.setAttribute('role','status');
+  tools.append(heading,modes,actions,status,guide);
+  const dialog = document.createElement('dialog');
+  dialog.className = 'turbo-dialog';
+  document.body.append(dialog);
+  function button(parent,label,action) {
+    const b=document.createElement('button');
+    b.type='button'; b.textContent=label; b.onclick=action; parent.append(b);
+    return b;
+  }
+  function open(title) {
+    dialog.replaceChildren();
+    const head=document.createElement('header'), h=document.createElement('h2');
+    h.textContent=title; head.append(h); button(head,'Close',()=>dialog.close());
+    dialog.append(head); if (!dialog.open) dialog.showModal();
+  }
+  function note(text) {
+    const p=document.createElement('p'); p.textContent=text; dialog.append(p);
+  }
+  const modeNames=['Easy','Compact','Detailed'];
+  function setMode(name) {
+    view.dataset.studioMode=name;
+    for (const b of modes.children) b.setAttribute('aria-pressed',String(b.textContent===name));
+    storage.setItem('qbp.studio.mode',name);
+  }
+  for (const name of modeNames) button(modes,name,()=>setMode(name));
+  const previous=storage.getItem('qbp.studio.mode');
+  setMode(modeNames.includes(previous)?previous:'Easy');
+  function showSetup(){
+    switchPaperSubTab('auto');
+    const auto=$('paperTab-auto');
+    auto.classList.remove('v516-settings-closed');
+    const panel=$('pop-qsetup');
+    if(panel.classList.contains('hidden'))auto.querySelector('[data-pop="pop-qsetup"]')?.click();
+    panel.scrollIntoView({block:'center'});
+  }
+  for(const [name,fn] of [
+    ['1 · Select questions',()=>{showSetup();$('pop-qsetup').querySelector('.v516-step-tabs button')?.click();}],
+    ['2 · Set distribution',()=>{showSetup();$('pop-qsetup').querySelectorAll('.v516-step-tabs button')[1]?.click();}],
+    ['3 · Generate paper',()=>$('generate').click()]
+  ])button(guide,name,fn);
+  const fields=['pInstitution','pExam','pExamYear','pTime','pMarks','pInstructions','pMcqTarget','pCqTarget','paperFont','paperFontSize','paperAlign','paperColumns','paperOrientation','paperSize','optLayoutMode','optSerialStyle','mcqSetCount','colLineStyle','colLineWidth','autoPageBreakAfter','mixedSplitMode','toggleQuestionBold','toggleSerialBold','toggleCqMarks','toggleMcqMarks'];
+  function snapshot() {
+    const settings={};
+    for(const id of fields){const f=$(id); if(f) settings[id]=f.type==='checkbox'?f.checked:f.value;}
+    return {questions:S.paperQuestions,mode:S.paperMode,logo:S.paperLogo,breaks:[...S.manualBreaks],answers:S.showAnswerSheet,sets:window.paperSetOrder.save(),settings};
+  }
+  function restore(data) {
+    S.paperQuestions=structuredClone(data.questions);
+    S.paperMode=data.mode; S.paperLogo=data.logo; S.manualBreaks=new Set(data.breaks); S.showAnswerSheet=data.answers;
+    for(const [id,value] of Object.entries(data.settings)){
+      const f=$(id); if(!f) continue;
+      if(f.type==='checkbox') f.checked=value; else f.value=value;
+    }
+    document.querySelectorAll('[data-pmode]').forEach(b=>b.classList.toggle('active',b.dataset.pmode===S.paperMode));
+    syncModeInputs(); window.paperSetOrder.restore(data.sets); renderPaper(); switchPaperSubTab('auto');
+    status.textContent='Draft restored';
+  }
+  const draftKey='qbp.studio.autosave', historyKey='qbp.studio.versions';
+  let timer;
+  function autosave() {
+    clearTimeout(timer);
+    try { if(S.paperQuestions.length) storage.setItem(draftKey,JSON.stringify(snapshot())); else storage.removeItem(draftKey);
+      status.textContent=S.paperQuestions.length?'Draft saved on this device':'';
+    } catch {status.textContent='Device storage full. Draft could not be saved.';}
+  }
+  function queueSave(){ clearTimeout(timer);timer=setTimeout(autosave,350); }
+  const draw=renderPaper;
+  renderPaper=function(){draw();queueSave();};
+  view.addEventListener('change',queueSave); view.addEventListener('focusout',queueSave);
+  function versions(){return JSON.parse(storage.getItem(historyKey)||'[]');}
+  function drafts() {
+    open('Drafts & version history');
+    button(dialog,'Save named version',()=>{
+      if(!S.paperQuestions.length)return note('Add questions before saving a version.');
+      const name=prompt('Version name',$('pExam').value); if(!name?.trim())return;
+      try {const list=versions();list.unshift({id:crypto.randomUUID(),name:name.trim(),at:Date.now(),data:snapshot()});storage.setItem(historyKey,JSON.stringify(list)); drafts();}
+      catch{note('Unable to save. Device storage may be full.');}
+    });
+    const list=versions(); if(!list.length)note('Saved versions will appear here.');
+    for(const item of list){
+      const row=document.createElement('section'), label=document.createElement('strong');
+      label.textContent=item.name+' · '+new Date(item.at).toLocaleString();row.append(label);
+      button(row,'Restore',()=>{restore(item.data);dialog.close();});
+      button(row,'Delete',()=>{if(confirm('Delete this saved version?')){storage.setItem(historyKey,JSON.stringify(versions().filter(v=>v.id!==item.id)));drafts();}});
+      dialog.append(row);
+    }
+  }
+  function quality(){
+    open('Paper quality check');
+    if(!S.paperQuestions.length)return note('Add a question to check this paper.');
+    const seen=new Set();let issues=0;
+    S.paperQuestions.forEach((q,i)=>{
+      const problems=[],text=normKey(q.text);
+      if(!text)problems.push('Missing question text');
+      if(seen.has(text))problems.push('Duplicate question');seen.add(text);
+      if(q.type==='MCQ'){
+        if(q.options?.filter(o=>o.correct).length!==1)problems.push('Select one correct answer');
+        if((q.options||[]).filter(o=>o.text?.trim()).length<2)problems.push('Incomplete options');
+      }
+      if(q.type==='CQ'&&!q.subQuestions?.length)problems.push('Missing subquestions');
+      if(problems.length){issues++;button(dialog,'Q'+(i+1)+' · '+problems.join(', '),()=>{dialog.close();const field=$('paperPreview').querySelector('[data-pidx="'+i+'"] [contenteditable]');field?.scrollIntoView({block:'center'});field?.focus();});}
+    });
+    const total=S.paperQuestions.reduce((a,q)=>a+(Number(q.marks)||1),0);
+    if(Number($('pMarks').value)!==total){issues++;note('Question marks total '+total+' · paper header '+$('pMarks').value);}
+    if(!issues) note('No issues found in question text, options, subquestions or total marks.');
+  }
+  function templates(){
+    open('Exam templates');
+    for(const [name,type,mcq,cq,minutes] of [['Class Test','MCQ',10,0,15],['Model Test','CQ_MCQ',20,3,90],['Practice Sheet','CQ_MCQ',8,2,45],['Admission Test','MCQ',50,0,60],['SSC Exam','CQ_MCQ',30,7,180],['HSC Exam','CQ_MCQ',25,5,150],['Coaching Exam','CQ_MCQ',15,2,60]]){
+      button(dialog,name,()=>{view.querySelector('[data-pmode="'+type+'"]').click();$('pExam').value=name;$('pMcqTarget').value=mcq;$('pCqTarget').value=cq;$('pTime').value=minutes+' min';$('pMarks').value=mcq+cq*10;renderPaper();dialog.close();});
+    }
+  }
+  const commands=[['Templates',templates],['Quality check',quality],['Drafts',drafts],['Editing ribbon',()=>{setMode('Detailed');editor.scrollIntoView({block:'center'});}],['Generate paper',()=>$('generate').click()],['Manual selection',()=>switchPaperSubTab('manual')],['Print paper',()=>$('printPaper').click()],['Export Word',()=>$('downloadDocxBtn').click()]];
+  function palette(){
+    open('Studio commands');const input=document.createElement('input');input.type='search';input.placeholder='Find a command';input.setAttribute('aria-label',input.placeholder);dialog.append(input);
+    const results=document.createElement('div');dialog.append(results);
+    function filter(){results.replaceChildren();for(const [label,fn] of commands.filter(([text])=>normKey(text).includes(normKey(input.value))))button(results,label,()=>{dialog.close();fn();});}
+    input.oninput=filter;filter();input.focus();
+  }
+  for(const [label,fn] of commands.slice(0,3))button(actions,label,fn);
+  button(actions,'Commands',palette);
+  document.addEventListener('keydown',e=>{if(view.classList.contains('active')&&(e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='k'){e.preventDefault();palette();}});
+  const hybrid=button($('applyManualToPaperBtn').parentElement,'Keep picks & auto-fill',()=>{
+    const selected=groupedQuestions(S.questions).filter(q=>S.manualSelectedIds.has(String(q.id)));
+    if(!selected.length)return msg('Select questions for the basket first.');
+    if(selected.some(q=>!['MCQ','CQ'].includes(q.type)))return msg('Auto-fill supports MCQ and CQ. Use manual selection for other types.');
+    const before=S.paperQuestions;
+    S.paperQuestions=selected.map(q=>({...structuredClone(q),section:q.type,studioLocked:true}));
+    const reserved=S.paperQuestions;
+    $('generate').click();
+    if(S.paperQuestions===reserved){S.paperQuestions=before;renderPaper();}
+  });
+  const context=document.createElement('div');context.className='turbo-context';context.hidden=true;
+  $('printPagesWrapper').before(context);
+  const selection=document.createElement('strong'), mark=document.createElement('input');
+  mark.type='number';mark.min=0;mark.step='any';mark.setAttribute('aria-label','Question marks');
+  context.append(selection,document.createTextNode('Marks'),mark);
+  let chosen=null;
+  $('printPagesWrapper').addEventListener('focusin',e=>{
+    const block=e.target.closest('.qblock');if(!block)return;
+    const handler=block.querySelector('.qtitle [onblur]')?.getAttribute('onblur')||'';
+    chosen=Number(handler.match(/syncEditedQText\((\d+)/)?.[1]??block.dataset.pidx);
+    const q=S.paperQuestions[chosen];if(!q)return;
+    selection.textContent='Q'+(chosen+1);mark.value=q.marks??1;context.hidden=false;
+  });
+  mark.onchange=()=>{const q=S.paperQuestions[chosen];if(q&&mark.value&&Number(mark.value)>0){q.marks=Number(mark.value);renderPaper();}};
+  for(const [label,cmd] of [['Bold','bold'],['Italic','italic'],['Underline','underline']]){
+    const b=button(context,label,()=>window.formatSelectionText(cmd));b.onmousedown=e=>e.preventDefault();
+  }
+  button(context,'Close',()=>context.hidden=true);
+  for(const [area,id] of [['view-bank','bankPager'],['paperTab-manual','manualPager']]){
+    $(area).addEventListener('input',()=>{if($(id))$(id).dataset.page='0';},true);
+  }
+  mountPaperWorkspace({view,tools,heading,modes,guide,actions,editor,context,dialog,open,button,hybrid,setMode});
+  try {const saved=JSON.parse(storage.getItem(draftKey)||'null');if(saved) restore(saved);}catch {status.textContent='Saved draft could not be restored.';}
+  window.addEventListener('pagehide',()=>{if(view.contains(document.activeElement))document.activeElement.blur();autosave();});
 })();
