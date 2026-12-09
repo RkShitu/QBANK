@@ -405,26 +405,28 @@ function jsonpRequest(action, data = {}, timeoutMs = 35000) {
   });
 }
 
-// Explicit public-only snapshot pilot; all admin actions remain on legacy API.
-const supabasePilot = new URLSearchParams(location.search).get('supabase') === '1';
-const pilotVersion = '9baf5dca-55ca-423d-bd8c-5916e28594c3';
-const pilotCacheKey = () => supabasePilot && !S.isAdmin ? 'supabase-pilot:'+pilotVersion : S.api;
+// Public catalog reads use a completed, version-pinned Supabase snapshot.
+const supabasePilot = new URLSearchParams(location.search).get('legacy') !== '1';
+const pilotCacheKey = () => supabasePilot && !S.isAdmin ? 'supabase-live-v1' : S.api;
+async function catalogRpc(name, body) {
+  const res=await fetch('https://hitrfyxznbvimisuvlkr.supabase.co/rest/v1/rpc/'+name,{method:'POST',headers:{apikey:'sb_publishable_bi5ekVGXmfnho9-nyuA9wg_N23hnwa3','Content-Type':'application/json'},body:JSON.stringify(body),signal:AbortSignal.timeout(20000)});
+  if(!res.ok) throw Error('Supabase HTTP '+res.status); return res.json();
+}
 async function pilotBootstrap() {
-  const data = {papers:[],uploadLogs:[],adminLoginLogs:[]};
-  const entities = ['classes','subjects','chapters','topics','questions','boards','sources'];
-  await Promise.all(entities.map(async entity => {
-    const rows=[];
-    for(let offset=0;;offset+=200){
-      const res=await fetch('https://hitrfyxznbvimisuvlkr.supabase.co/rest/v1/rpc/qbp_pilot_read', {method:'POST',headers:{apikey:'sb_publishable_bi5ekVGXmfnho9-nyuA9wg_N23hnwa3','Content-Type':'application/json'},body:JSON.stringify({p_entity:entity,p_offset:offset})});
-      if(!res.ok) throw Error('Supabase pilot HTTP '+res.status);
-      const page=await res.json(); if(!Array.isArray(page)) throw Error('Invalid pilot response');
-      rows.push(...page.map(r=>r.payload)); if(page.length<200) break;
+  const manifest=await catalogRpc('qbp_live_manifest',{});
+  if(!manifest?.id || !manifest.counts) throw Error('No completed catalog');
+  const data={papers:[],uploadLogs:[],adminLoginLogs:[]};
+  await Promise.all(['classes','subjects','chapters','topics','questions','boards','sources'].map(async entity=>{
+    const rows=[]; const count=manifest.counts[entity];
+    if(!Number.isSafeInteger(count)||count<0) throw Error('Invalid catalog count');
+    for(let offset=0;offset<count;offset+=200){
+      const page=await catalogRpc('qbp_live_read',{p_version:manifest.id,p_entity:entity,p_offset:offset});
+      if(!Array.isArray(page)||page.length!==Math.min(200,count-offset)) throw Error('Catalog page mismatch');
+      rows.push(...page.map(r=>r.payload));
     }
     data[entity]=rows;
   }));
-  const expected={classes:1,subjects:1,chapters:5,topics:55,questions:1822,boards:11,sources:6};
-  for(const e of entities) if(data[e].length!==expected[e]) throw Error('Pilot count mismatch: '+e);
-  return {ok:true,success:true,version:'5.4-read-pilot',data};
+  return {ok:true,success:true,version:'5.4-hybrid',data};
 }
 async function api(action, data = {}, opts = {}) {
   const showLoader = opts.showLoader === true;
@@ -579,7 +581,7 @@ async function refresh() {
     loadLocalExtras();
     hydrateQuestionsAndAcademicAuto();
     renderAll();
-    conn(true, supabasePilot && !S.isAdmin ? "Supabase · snapshot (read only)" : "Google Sheets সংযুক্ত");
+    conn(true, supabasePilot && !S.isAdmin ? "Supabase · synced catalog" : "Google Sheets সংযুক্ত");
     if ($("sideCounts")) $("sideCounts").textContent = `${S.questions.length} প্রশ্ন • ${S.classes.length} শ্রেণি`;
     if ($("connectMsg")) $("connectMsg").textContent = `সফলভাবে সংযুক্ত (v${r.version || "4.2"})। মোট ${S.questions.length}টি প্রশ্ন লোড হয়েছে।`;
     return true;
