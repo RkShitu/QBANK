@@ -63,7 +63,7 @@ return {build,save:async(pages,o)=>{const blob=build(pages,o),a=document.createE
 ;
 const $ = id => document.getElementById(id);
 const storage = (() => { try { const s = window.localStorage; s.getItem("qbp_api"); return s; } catch (_) { const m = new Map(); return {getItem:k=>m.get(k)??null,setItem:(k,v)=>m.set(k,String(v)),removeItem:k=>m.delete(k)}; } })();
-const DEFAULT_API_URL = "https://script.google.com/macros/s/AKfycbzlNgaa4ilj0fJpnK-OsnZJ4ICsXJjtpo6oLC85Zb8Q4Ylc9y2Q7JRQOTCetWF9pR-X/exec"; // Paste your deployed Google Apps Script /exec URL here.
+const DEFAULT_API_URL = "https://script.google.com/macros/s/AKfycbyOGKtncWsFw4azbe3UI3-jx_8wev55my3ueea1I5wrkeU_4wuLw0NPoBXQZARqGYb9/exec"; // Paste your deployed Google Apps Script /exec URL here.
 
 const S = {
   api: (DEFAULT_API_URL || storage.getItem("qbp_api") || "").trim(),
