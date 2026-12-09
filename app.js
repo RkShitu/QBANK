@@ -3551,7 +3551,22 @@ function proCard(x){const id=esc(JSON.stringify(String(x.id))), action=(label,fn
  function groups(){const m=new Map();for(const q of S.questions){const k=normalizeDupKey(q);if(k){if(!m.has(k))m.set(k,[]);m.get(k).push(q);}}return [...m].filter(([k,v])=>v.length>1);}
  function chosen(k,g){return g.find(q=>eq(q.id,keep.get(k)))||g[0];}
  function safe(g,k){const q=chosen(k,g);return g.every(x=>['board','year','sourceType','explanation','difficulty','language','marks','tags','rightAnswer','imageCaption','favourite','active'].every(f=>JSON.stringify(x[f]??'')===JSON.stringify(q[f]??'')));}
- async function remove(ids){if(busy||!ids.length)return; if(!confirm(`Delete ${ids.length} duplicate question(s)?`))return;busy=true;try{await api('bulkDeleteQuestions',{ids});await refresh();drawDup();}finally{busy=false;}}
+ async function remove(ids){
+ if(busy||!S.isAdmin)return;
+ ids=[...new Set(ids.map(String))]; if(!ids.length)return;
+ if(!confirm(`Delete ${ids.length} duplicate question(s)?`))return;
+ busy=true;setLoading(true);
+ try{
+  const result=await api('bulkDeleteQuestions',{ids},{timeoutMs:120000});
+  const deleted=Number(result.deleted);
+  if(deleted===ids.length){const removed=new Set(ids);S.questions=S.questions.filter(q=>!removed.has(String(q.id)));ids.forEach(id=>S.selectedIds.delete(id));drawDup();}
+  const synced=await refresh();
+  drawDup();
+  if(!synced)msg(`Deleted ${deleted} question(s) in Google Sheets; refresh failed. Please sync again.`);
+  else if(ids.some(id=>S.questions.some(q=>String(q.id)===id)))msg(`Deleted ${deleted} question(s); some requested IDs remain. Please review.`);
+  else msg(`${deleted} duplicate question(s) deleted. Supabase updates on the next successful sync.`);
+ }finally{busy=false;setLoading(false);}
+}
  function drawDup(){if(!scanned)return;const list=$('duplicateGroupsList');list.replaceChildren();if(!S.isAdmin)return;const gs=groups();$('duplicateScanSummary').textContent=`${gs.length} duplicate groups · ${gs.reduce((n,[k,g])=>n+g.length-1,0)} extra copies`;const bulk=$('removeAllDuplicatesBtn');bulk.classList.toggle('hidden',!gs.some(([k,g])=>safe(g,k)));bulk.textContent=t('নিরাপদ ডুপ্লিকেট মুছুন','Clean identical metadata');bulk.onclick=()=>run(()=>remove(gs.filter(([k,g])=>safe(g,k)).flatMap(([k,g])=>g.filter(q=>q!==chosen(k,g)).map(q=>String(q.id)))));
  gs.forEach(([k,g],i)=>{const card=el('article','v517-dup');card.append(el('header','v517-dup-head',`গ্রুপ #${i+1} · ${g.length} copies · ${g[0].type}`),el('h3','v517-question',g[0].text));const grid=el('div','v517-dup-grid');card.append(grid);for(const q of g){const selected=q===chosen(k,g),c=el('section','v517-copy'+(selected?' kept':''));c.append(btn(selected?'✓ Keep':'Select to keep',()=>{keep.set(k,q.id);drawDup();},'v517-keep'));const opts=el('div','v517-options');opts.innerHTML=renderOptionsBlockHtml(q);c.append(opts);const tags=el('div','v517-tags');[clsName(q.classId),subjName(q.subjectId),q.difficulty].filter(Boolean).forEach(v=>tags.append(el('span','',v)));c.append(tags,el('div','v517-path',chapName(q.chapterId)+' / '+(S.topics.find(x=>eq(x.id,q.topicId))?.name||'—')),el('div','v517-source',[q.sourceType,q.board,q.year].filter(Boolean).join(' · ')));const actions=el('div','v517-actions');actions.append(btn('View',()=>openViewQ(q.id)),btn('Edit',()=>editQ(q.id)),btn('Delete',()=>run(()=>remove([String(q.id)])),'v517-danger'));c.append(actions);grid.append(c);}const foot=el('footer','v517-actions');foot.append(el('small','',safe(g,k)?'Metadata matches':'Metadata differs — review before deleting'),btn('বাকি কপি মুছুন',()=>run(()=>remove(g.filter(q=>q!==chosen(k,g)).map(q=>String(q.id)))),'v517-danger'));card.append(foot);list.append(card);});renderMath(list);}
  $('scanDuplicatesBtn').onclick=()=>{if(!S.isAdmin)return msg('Admin login required');scanned=true;drawDup();};
