@@ -11,9 +11,7 @@
   <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.css">
   <script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.js"></script>
   <script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/contrib/auto-render.min.js"></script>
-  <script defer src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
-  <script defer src="https://cdnjs.cloudflare.com/ajax/libs/html2pdf.js/0.10.1/html2pdf.bundle.min.js"></script>
-  <link rel="stylesheet" href="style.css?v=5.1.6">
+  <link rel="stylesheet" href="style.css?v=5.2.1-four">
   <style>
     /* ১. প্রশ্ন সেটআপ গ্রিড পাশাপাশি ও কমপ্যাক্ট করা */
     #pop-qsetup .formgrid4 {
@@ -178,7 +176,7 @@
   <aside class="sidebar" id="sidebar">
     <div class="brand">
       <div class="logo">Q</div>
-      <div><b>Question Bank Pro</b><small>MODERN SAAS SUITE v5.1.7</small></div>
+      <div><b>Question Bank Pro</b><small>Turbo Paper Studio · v5.2.1</small></div>
     </div>
 
     <div class="navlabel">পাবলিক মেনু</div>
@@ -200,6 +198,7 @@
     </div>
 
     <div class="sidebarfoot">
+      <a class="version-download" download href="releases/QuestionBankPro_v5.2.1_Turbo.zip">Download v5.2.1 ZIP</a>
       <div class="connbox admin-only-ui hidden">
         <div class="conntitle">☁️ Google Sheets DB</div>
         <div id="sideStatus" class="connstate">সংযুক্ত নয়</div>
@@ -230,7 +229,7 @@
 
     <!-- 1. MODERN LANDING + ANALYTICS DASHBOARD -->
     <section id="view-dashboard" class="view active">
-      <div class="landing-hero">
+      <h2 class="workspace-heading" data-bn="ড্যাশবোর্ড" data-en="Dashboard">ড্যাশবোর্ড</h2><div class="landing-hero">
         <span class="slogan-pill">🇧🇩 দেশের একমাত্র ফ্রি প্রশ্ন ডেটাবেজ</span>
         <h1>সহজ, দ্রুত ও স্মার্ট প্রশ্ন ব্যাংক, মডেল টেস্ট ও পেপার জেনারেটর</h1>
         <p>শিক্ষক ও শিক্ষার্থীদের জন্য সম্পূর্ণ ফ্রি প্রশ্ন ডেটাবেজ—ক্লাস ও বিষয়ভিত্তিক প্রশ্নপত্র বানান, মডেল টেস্ট দিন এবং প্রশ্ন ব্যাংক ঘুরে দেখুন।</p>
@@ -241,7 +240,7 @@
         </div>
       </div>
 
-      <section class="home-search-panel"><label for="homeSearch">প্রশ্ন খুঁজুন</label><input id="homeSearch" type="search" placeholder="প্রশ্ন, অধ্যায়, টপিক, বোর্ড বা সাল লিখুন…" autocomplete="off"><div id="homeSearchResults" aria-live="polite"></div></section><div class="feature-cards-grid">
+      <section class="home-search-panel"><label for="homeSearch">প্রশ্ন খুঁজুন</label><input id="homeSearch" type="search" placeholder="প্রশ্ন, অধ্যায়, টপিক, বোর্ড বা সাল লিখুন…" autocomplete="off"><div id="homeSearchResults" aria-live="polite"></div></section><h2 class="section-heading" data-bn="দ্রুত অ্যাক্সেস" data-en="Quick access">দ্রুত অ্যাক্সেস</h2><div class="feature-cards-grid">
         <div class="feat-card" data-goto="bank">
           <div class="feat-icon">📚</div>
           <h3>স্মার্ট প্রশ্ন ব্যাংক</h3>
@@ -264,7 +263,7 @@
         </div>
       </div>
 
-      <div class="stats">
+      <h2 class="section-heading" data-bn="প্রশ্ন ব্যাংকের পরিসংখ্যান" data-en="Question bank overview">প্রশ্ন ব্যাংকের পরিসংখ্যান</h2><div class="stats">
         <div class="stat blue"><span>মোট প্রশ্ন</span><b id="sQuestions">0</b></div>
         <div class="stat"><span>শ্রেণি (Classes)</span><b id="sClasses">0</b></div>
         <div class="stat"><span>বিষয় (Subjects)</span><b id="sSubjects">0</b></div>
@@ -595,7 +594,7 @@
         </div>
 
         <div id="cardViewWrap" class="q-cards-grid hidden"></div>
-        <div id="bankEmpty" class="empty hidden">ফিল্টার অনুযায়ী কোনো প্রশ্ন পাওয়া যায়নি।</div>
+        <nav id="bankPager" class="studio-pager" aria-label="Question bank pages" hidden></nav><div id="bankEmpty" class="empty hidden">ফিল্টার অনুযায়ী কোনো প্রশ্ন পাওয়া যায়নি।</div>
       </div>
     </section>
 
@@ -612,7 +611,7 @@
             <button id="generate" type="button" class="primary">⚡ প্রশ্নপত্র তৈরি করুন</button>
             <button id="downloadDocxBtn" type="button" class="secondary">📝 Word (.docx)</button>
             <button id="downloadPdfBtn" type="button" class="secondary">📕 PDF</button>
-            <select id="mcqSetCount" aria-label="MCQ সেট সংখ্যা"><option value="4">৪ সেট</option><option value="5">৫ সেট</option><option value="1">১ সেট</option></select><button type="button" id="printSets" class="secondary">MCQ সেট ও উত্তরমালা</button><button id="printExplanation" type="button" class="secondary">ব্যাখ্যাসহ প্রিন্ট</button><button id="printPaper" type="button" class="ghost">🖨️ প্রিন্ট</button>
+            <select id="mcqSetCount" aria-label="MCQ সেট সংখ্যা"><option value="2">২ সেট</option><option value="3">৩ সেট</option><option value="4" selected>৪ সেট</option><option value="5">৫ সেট</option><option value="1">১ সেট</option></select><button type="button" id="printSets" class="secondary">MCQ সেট ও উত্তরমালা</button><button id="printExplanation" type="button" class="secondary">ব্যাখ্যাসহ প্রিন্ট</button><button id="printPaper" type="button" class="ghost">🖨️ প্রিন্ট</button>
           </div>
         </div>
       </div>
@@ -837,7 +836,7 @@
                 <span class="muted">কার্ডে ক্লিক করে প্রশ্ন নির্বাচন বা বাতিল করুন</span>
               </div>
               <div id="manualCardsGrid" class="q-cards-grid"></div>
-              <div id="manualEmpty" class="empty hidden">ফিল্টার অনুযায়ী কোনো প্রশ্ন পাওয়া যায়নি।</div>
+              <nav id="manualPager" class="studio-pager" aria-label="Manual question pages" hidden></nav><div id="manualEmpty" class="empty hidden">ফিল্টার অনুযায়ী কোনো প্রশ্ন পাওয়া যায়নি।</div>
             </div>
 
             <aside class="card manual-filter-panel">
@@ -1091,6 +1090,7 @@
 
 <div id="toast" class="toast"></div>
 
-<script src="app.js?v=5.1.6"></script>
+
+<script src="app.js?v=5.2.1-four"></script>
 </body>
 </html>
